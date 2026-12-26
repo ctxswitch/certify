@@ -13,7 +13,7 @@ Eliminate nondeterminism—async race conditions, unordered collection or SQL as
 Read `<skill-dir>/reference/test-anti-patterns.md`.
 
 1. Reproduce empirically: run target tests repeatedly under concurrency (`go test -count=10 -race`, `cargo test -- --test-threads=8`, repeated loop runs) to observe intermittent failures directly.
-2. Review open `reliability` ledger findings and inspect async coordination, collection/query ordering assertions, random generators, and clock/timer dependencies directly in the test code.
+2. Review open `reliability` ledger findings and `reliability_signals` (`sleep_calls`, `wall_clock_calls`, `unseeded_random`) from `<skill-dir>/scripts/certify footprint <target> --json` as directional starting leads, then inspect async coordination, collection/query ordering assertions, random generators, and clock/timer dependencies directly in the test code.
 3. If `coverage_command` is configured and the baseline suite is deterministic enough to run green, capture the baseline artifact to `.cache/certify/<session>/baseline-coverage.<ext>`.
 
 ## Step 2: Fix root causes of nondeterminism

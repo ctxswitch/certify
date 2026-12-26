@@ -1,5 +1,6 @@
 /**
- * Deterministic 13-language test footprint measurement and repo-wide shared scaffolding inventory.
+ * Deterministic 13-language test footprint, repo-wide scaffolding symbol inventory,
+ * and directional reliability / structure / redeclaration / mock signals.
  */
 
 import fs from "node:fs";
@@ -12,6 +13,14 @@ import {
   splitInlineTests,
   walkRepoFiles,
 } from "./files.mjs";
+import { scanReliabilitySignals } from "./reliability.mjs";
+import {
+  aggregateDoubleSignals,
+  aggregateRedeclaredHelpers,
+  extractDeclaredSymbols,
+  extractTestDoubleTargets,
+} from "./scaffolding.mjs";
+import { scanStructureSignals } from "./spans.mjs";
 
 const TEST_CASE_PATTERNS = {
   rust: [
@@ -85,6 +94,7 @@ export function analyzeTestFile(repoRoot, relPath, cfg = null) {
         testLoc: totalLoc,
         prodLoc: 0,
         testCases: casesInHelper,
+        testText: text,
       };
     }
     return {
@@ -95,6 +105,7 @@ export function analyzeTestFile(repoRoot, relPath, cfg = null) {
       testLoc: totalLoc,
       prodLoc: 0,
       testCases: casesInHelper,
+      testText: text,
     };
   }
 
@@ -107,6 +118,7 @@ export function analyzeTestFile(repoRoot, relPath, cfg = null) {
       testLoc: totalLoc,
       prodLoc: 0,
       testCases: countMatches(text, TEST_CASE_PATTERNS[language]),
+      testText: text,
     };
   }
 
@@ -123,6 +135,7 @@ export function analyzeTestFile(repoRoot, relPath, cfg = null) {
         testLoc,
         prodLoc,
         testCases: countMatches(testText, TEST_CASE_PATTERNS[language]),
+        testText,
       };
     }
   }
@@ -135,6 +148,16 @@ export function analyzeTestFile(repoRoot, relPath, cfg = null) {
     testLoc: 0,
     prodLoc: totalLoc,
     testCases: 0,
+    testText: "",
+  };
+}
+
+function buildScaffoldingEntry(info) {
+  return {
+    file: info.relPath,
+    language: info.language,
+    loc: info.totalLoc,
+    symbols: extractDeclaredSymbols(info.testText, info.language).slice(0, 30),
   };
 }
 
@@ -144,7 +167,7 @@ function collectRepoScaffolding(cfg) {
     if (!isTestHelperPath(rel, cfg)) continue;
     const info = analyzeTestFile(cfg.repoRoot, rel, cfg);
     if (info && info.kind === "test_helper") {
-      helpers.push({ file: rel, language: info.language, loc: info.totalLoc });
+      helpers.push(buildScaffoldingEntry(info));
     }
   }
   return helpers;
@@ -156,6 +179,10 @@ export function measureFootprint(cfg, opts = {}) {
   const inlineTestFiles = [];
   const testHelperFiles = [];
   const prodFiles = [];
+  const reliabilitySignals = [];
+  const structureSignals = [];
+  const testFileSymbolsByFile = new Map();
+  const doubleTargetsByFile = new Map();
   const byLanguage = {};
   const bySuite = {};
 
@@ -200,10 +227,27 @@ export function measureFootprint(cfg, opts = {}) {
     suiteBucket.test_cases += info.testCases;
 
     if (info.kind === "test_helper") {
-      testHelperFiles.push({ file: rel, language: info.language, loc: info.totalLoc });
+      testHelperFiles.push(buildScaffoldingEntry(info));
       langBucket.test_helper_files += 1;
       suiteBucket.test_helper_files.push(rel);
-    } else if (info.kind === "test_file") {
+      continue;
+    }
+
+    if (info.kind === "test_file" || info.kind === "inline_tests") {
+      const relSig = scanReliabilitySignals(rel, info.testText, info.language);
+      if (relSig) reliabilitySignals.push(relSig);
+
+      const structSig = scanStructureSignals(rel, info.testText, info.language, info.kind);
+      if (structSig) structureSignals.push(structSig);
+
+      const declared = extractDeclaredSymbols(info.testText, info.language);
+      if (declared.length > 0) testFileSymbolsByFile.set(rel, declared);
+
+      const doubles = extractTestDoubleTargets(info.testText, info.language);
+      if (doubles.length > 0) doubleTargetsByFile.set(rel, doubles);
+    }
+
+    if (info.kind === "test_file") {
       testFiles.push({
         file: rel,
         language: info.language,
@@ -232,6 +276,8 @@ export function measureFootprint(cfg, opts = {}) {
   }
 
   const existingScaffolding = scope === "all" ? testHelperFiles : collectRepoScaffolding(cfg);
+  const redeclaredHelpers = aggregateRedeclaredHelpers(existingScaffolding, testFileSymbolsByFile);
+  const mockSignals = aggregateDoubleSignals(doubleTargetsByFile);
 
   return {
     scope,
@@ -249,5 +295,9 @@ export function measureFootprint(cfg, opts = {}) {
     test_files: testFiles,
     inline_test_files: inlineTestFiles,
     existing_scaffolding: existingScaffolding,
+    reliability_signals: reliabilitySignals.sort((a, b) => a.file.localeCompare(b.file)),
+    structure_signals: structureSignals.sort((a, b) => a.file.localeCompare(b.file)),
+    redeclared_helpers: redeclaredHelpers,
+    mock_signals: mockSignals,
   };
 }

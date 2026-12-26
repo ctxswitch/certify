@@ -69,8 +69,126 @@ test("measures factual test footprint and inline tests across all 13 languages",
     assert.equal(fp.inline_test_file_count, 2);
     assert.equal(fp.test_cases, 18);
     assert.equal(Object.keys(fp.by_language).length, 13);
-    assert.equal("reliability_signals" in fp, false);
-    assert.equal("sprawl_signals" in fp, false);
+    assert.deepEqual(fp.reliability_signals, []);
+    assert.deepEqual(fp.structure_signals, []);
+  });
+});
+
+test("emits comment-safe 13-language reliability, scaffolding redeclaration, mock, and structure signals", () => {
+  withTempRepo((dir) => {
+    // 1. Reliability signals across multiple language families (and comment/ephemeral-port exclusions)
+    writeFile(
+      dir,
+      "src/lib.rs",
+      `pub fn ok() -> bool { true }\n#[cfg(test)]\nmod tests {\n  // std::thread::sleep(Duration::from_millis(99));\n  #[test]\n  fn a() {\n    let _ = "127.0.0.1:0";\n    std::thread::sleep(std::time::Duration::from_millis(5));\n    std::env::set_var("K", "V");\n  }\n}\n`,
+    );
+    writeFile(
+      dir,
+      "src/app.test.ts",
+      `/* setTimeout(() => {}, 10); */\ntest("a", () => { process.env.API_KEY = "x"; const u = "http://localhost:8080/api"; const p = "/tmp/shared.db"; setTimeout(() => {}, 10); Math.random(); Date.now(); });\n`,
+    );
+    writeFile(
+      dir,
+      "pkg/net_test.go",
+      `package pkg\nfunc TestNet(t *testing.T) { t.Setenv("SAFE", "1"); os.Setenv("LEAK", "1"); time.Sleep(5); _ = time.Now(); _ = rand.Intn(5) }\n`,
+    );
+    writeFile(
+      dir,
+      "tests/test_clock.py",
+      `# time.sleep(1)\ndef test_clock():\n    time.sleep(0.1)\n    os.environ["X"] = "1"\n    return datetime.now()\n`,
+    );
+    writeFile(
+      dir,
+      "src/test/java/OrderTest.java",
+      `class OrderTest {\n  @Test\n  void checks() {\n    Thread.sleep(5);\n    System.setProperty("a", "b");\n  }\n}\n`,
+    );
+    writeFile(
+      dir,
+      "MyApp.Tests/AuthTests.cs",
+      `class AuthTests {\n  [Fact]\n  void Checks() {\n    Task.Delay(5);\n    var x = DateTime.UtcNow;\n  }\n}\n`,
+    );
+    writeFile(
+      dir,
+      "spec/user_spec.rb",
+      `it "waits" do\n  sleep(1)\n  ENV["FOO"] = "bar"\nend\n`,
+    );
+    writeFile(
+      dir,
+      "src/calc.zig",
+      `pub fn f() void {}\ntest "sleeps" {\n  std.time.sleep(10);\n}\n`,
+    );
+
+    // 2. Scaffolding symbol inventory + exact redeclaration detection (no hardcoded prefix lists)
+    writeFile(dir, "tests/common/helpers.rs", "pub async fn boot_cluster() {}\npub struct TestCluster;\n");
+    writeFile(
+      dir,
+      "tests/dup_cluster_test.rs",
+      [
+        "async fn boot_cluster() {}",
+        "#[test] fn rejects_empty_key() { assert!(true); }",
+        "#[test] fn rejects_long_key() { assert!(true); }",
+        "#[test] fn rejects_bad_chars() { assert!(true); }",
+        "#[test] fn rejects_uppercase() { assert!(true); }",
+      ].join("\n"),
+    );
+
+    // 3. Long test spans across non-Rust/JS languages (Java + Zig) and repeated test doubles across TS + Java
+    const javaBody = Array.from({ length: 122 }, (_, i) => `    int v${i} = ${i};`).join("\n");
+    writeFile(
+      dir,
+      "src/test/java/BigWorkflowTest.java",
+      `class BigWorkflowTest {\n  @Test\n  void giantFlow() {\n    String s = "not a } brace";\n${javaBody}\n  }\n}\n`,
+    );
+    for (const n of ["A", "B", "C"]) {
+      const extra = n === "A" ? 'vi.mock("@/x", () => ({}));\nvi.mock("@/y", () => ({}));\nvi.mock("@/z", () => ({}));\n' : "";
+      writeFile(dir, `ui/${n}.test.ts`, `vi.mock("@/api", () => ({}));\n${extra}it("ok", () => {});\n`);
+    }
+
+    const cfg = loadConfig(dir);
+    const fp = measureFootprint(cfg, { scanAll: true });
+
+    const relByFile = new Map(fp.reliability_signals.map((r) => [r.file, r]));
+    // Rust comment ignored, :0 ephemeral port ignored, real sleep + env caught
+    assert.deepEqual(relByFile.get("src/lib.rs"), {
+      file: "src/lib.rs",
+      language: "rust",
+      sleep_calls: 1,
+      wall_clock_calls: 0,
+      unseeded_random: 0,
+      env_mutations: 1,
+      fixed_temp_paths: 0,
+      hardcoded_ports: 0,
+    });
+    // Go t.Setenv ignored, os.Setenv + sleep + clock + rand caught
+    assert.equal(relByFile.get("pkg/net_test.go").env_mutations, 1);
+    assert.equal(relByFile.get("pkg/net_test.go").sleep_calls, 1);
+    assert.equal(relByFile.get("pkg/net_test.go").wall_clock_calls, 1);
+    assert.equal(relByFile.get("pkg/net_test.go").unseeded_random, 1);
+    // Python, Java, C#, Ruby, Zig all emit reliability signals
+    assert.equal(relByFile.get("tests/test_clock.py").sleep_calls, 1);
+    assert.equal(relByFile.get("src/test/java/OrderTest.java").sleep_calls, 1);
+    assert.equal(relByFile.get("MyApp.Tests/AuthTests.cs").wall_clock_calls, 1);
+    assert.equal(relByFile.get("spec/user_spec.rb").env_mutations, 1);
+    assert.equal(relByFile.get("src/calc.zig").sleep_calls, 1);
+
+    // Scaffolding inventory includes declared symbols and catches redeclaration even when scoped
+    const helperEntry = fp.existing_scaffolding.find((h) => h.file === "tests/common/helpers.rs");
+    assert.deepEqual(helperEntry.symbols, ["TestCluster", "boot_cluster"]);
+    const scopedFp = measureFootprint(cfg, { targets: ["tests/dup_cluster_test.rs"] });
+    assert.equal(
+      scopedFp.redeclared_helpers.some((r) => r.symbol === "boot_cluster" && r.in_scaffolding === true),
+      true,
+    );
+
+    // Structure signals catch Java long test (string-safe) and Rust repetitive small tests
+    const structByFile = new Map(fp.structure_signals.map((s) => [s.file, s]));
+    assert.equal(structByFile.get("src/test/java/BigWorkflowTest.java").long_tests[0].name, "giantFlow");
+    assert.deepEqual(structByFile.get("tests/dup_cluster_test.rs").similar_small_tests, [{ stem: "rejects", count: 4 }]);
+
+    // Mock signals catch repeated targets across 3 files and heavy-mock single file
+    assert.equal(fp.mock_signals.repeated_doubles[0].target, "@/api");
+    assert.equal(fp.mock_signals.repeated_doubles[0].count, 3);
+    assert.equal(fp.mock_signals.heavy_mock_files[0].file, "ui/A.test.ts");
   });
 });
 

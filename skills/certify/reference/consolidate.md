@@ -18,7 +18,7 @@ Read `<skill-dir>/reference/test-anti-patterns.md` and [run-format.md](run-forma
 ## Step 2: Plan clean consolidations
 
 For each target group (from ledger `T<n>` IDs or the target scope):
-- Inspect `existing_scaffolding` from `certify footprint` first: migrate duplicated test harnesses, fake clients/servers, or repeated setup/mock boilerplate into the repo's shared test scaffolding rather than keeping duplicate local copies.
+- Inspect `existing_scaffolding` (files + declared symbols), `redeclared_helpers`, `structure_signals`, and `mock_signals` from `certify footprint` as directional leads: verify in code and migrate duplicated test harnesses, fake clients/servers, or repeated setup/mock boilerplate into the repo's shared test scaffolding rather than keeping duplicate local copies.
 - **Default to table-driven / parameterized tests** whenever multiple small one-off test functions exercise input, validation, parser, authorization, or error variants of one shared rule—always including descriptive case labels so failures name the exact broken case.
 - Separate chained multi-contract tests (where unrelated workflows are run sequentially and an early failure masks downstream assertions) into focused per-contract tests sharing one clean harness, and move heavyweight integration harnesses out of inline unit-test blocks in production files into integration test suites. *(Over-correction guard: never build an opaque custom test DSL that hides test intent, and never split cohesive test files or clean table-driven tests solely for line count.)*
 - Consolidate heavy fixtures by sharing read-only setup or isolating per-case state cleanly inside a shared harness—never introduce cross-test state pollution!

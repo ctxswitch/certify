@@ -137,7 +137,8 @@ function cmdFootprint(cfg, positionals, flags) {
   if (flags.json) return outJson(res);
   process.stdout.write(
     `Scope: ${res.scope}\n` +
-      `Test files: ${res.test_file_count} (+${res.inline_test_file_count} inline, ${res.existing_scaffolding.length} shared helper(s)) | Cases: ${res.test_cases} | Test LOC: ${res.test_loc} | Prod LOC: ${res.prod_loc}\n`,
+      `Test files: ${res.test_file_count} (+${res.inline_test_file_count} inline, ${res.existing_scaffolding.length} shared helper(s)) | Cases: ${res.test_cases} | Test LOC: ${res.test_loc} | Prod LOC: ${res.prod_loc}\n` +
+      `Signals (directional): ${res.reliability_signals.length} reliability | ${res.structure_signals.length} structure | ${res.redeclared_helpers.length} redeclared helper(s) | ${res.mock_signals.repeated_doubles.length} repeated mock target(s)\n`,
   );
 }
 
