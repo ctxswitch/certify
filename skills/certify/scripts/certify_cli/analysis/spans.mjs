@@ -95,7 +95,7 @@ export function collectTestSpans(text, language) {
   if (language === "go") {
     for (let i = 0; i < codeLines.length; i += 1) {
       const m = codeLines[i].match(/^\s*func\s+(Test\w*)\s*\(/);
-      if (!m) continue;
+      if (!m || m[1] === "TestMain") continue;
       const end = findBalancedEnd(codeLines, i, "{", "}");
       spans.push({ name: m[1], line: i + 1, lines: end - i + 1 });
       i = end;

@@ -7,6 +7,8 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   collectTargetFiles,
+  isGeneratedCode,
+  isGoTestLibraryContent,
   isTestFilePath,
   isTestHelperPath,
   languageForFile,
@@ -78,7 +80,8 @@ export function analyzeTestFile(repoRoot, relPath, cfg = null) {
   const text = fs.readFileSync(abs, "utf8");
   const totalLoc = countNonEmptyLines(text);
   const pathIsTest = isTestFilePath(relPath, cfg);
-  const pathIsHelper = isTestHelperPath(relPath, cfg);
+  const generated = isGeneratedCode(text);
+  const pathIsHelper = isTestHelperPath(relPath, cfg) || (!pathIsTest && isGoTestLibraryContent(text, language));
 
   if (pathIsHelper) {
     const casesInHelper = countMatches(text, TEST_CASE_PATTERNS[language]);
@@ -91,6 +94,7 @@ export function analyzeTestFile(repoRoot, relPath, cfg = null) {
         relPath,
         language,
         kind: "test_file",
+        generated,
         totalLoc,
         testLoc: totalLoc,
         prodLoc: 0,
@@ -102,6 +106,7 @@ export function analyzeTestFile(repoRoot, relPath, cfg = null) {
       relPath,
       language,
       kind: "test_helper",
+      generated,
       totalLoc,
       testLoc: totalLoc,
       prodLoc: 0,
@@ -111,14 +116,30 @@ export function analyzeTestFile(repoRoot, relPath, cfg = null) {
   }
 
   if (pathIsTest) {
+    const cases = countMatches(text, TEST_CASE_PATTERNS[language]);
+    // Go `*_test.go` files with 0 Test* functions are package-private fixtures/mocks/helpers
+    if (language === "go" && cases === 0 && !/\bfunc\s+TestMain\s*\(/.test(text) && extractDeclaredSymbols(text, language).length > 0) {
+      return {
+        relPath,
+        language,
+        kind: "test_helper",
+        generated,
+        totalLoc,
+        testLoc: totalLoc,
+        prodLoc: 0,
+        testCases: 0,
+        testText: text,
+      };
+    }
     return {
       relPath,
       language,
       kind: "test_file",
+      generated,
       totalLoc,
       testLoc: totalLoc,
       prodLoc: 0,
-      testCases: countMatches(text, TEST_CASE_PATTERNS[language]),
+      testCases: cases,
       testText: text,
     };
   }
@@ -132,6 +153,7 @@ export function analyzeTestFile(repoRoot, relPath, cfg = null) {
         relPath,
         language,
         kind: "inline_tests",
+        generated,
         totalLoc,
         testLoc,
         prodLoc,
@@ -145,6 +167,7 @@ export function analyzeTestFile(repoRoot, relPath, cfg = null) {
     relPath,
     language,
     kind: "prod",
+    generated,
     totalLoc,
     testLoc: 0,
     prodLoc: totalLoc,
@@ -158,16 +181,15 @@ function buildScaffoldingEntry(info) {
     file: info.relPath,
     language: info.language,
     loc: info.totalLoc,
-    symbols: extractDeclaredSymbols(info.testText, info.language).slice(0, 30),
+    symbols: info.generated ? [] : extractDeclaredSymbols(info.testText, info.language).slice(0, 30),
   };
 }
 
 function collectRepoScaffolding(cfg) {
   const helpers = [];
   for (const rel of walkRepoFiles(cfg)) {
-    if (!isTestHelperPath(rel, cfg)) continue;
     const info = analyzeTestFile(cfg.repoRoot, rel, cfg);
-    if (info && info.kind === "test_helper") {
+    if (info && info.kind === "test_helper" && !info.generated) {
       helpers.push(buildScaffoldingEntry(info));
     }
   }
@@ -241,8 +263,10 @@ export function measureFootprint(cfg, opts = {}) {
       const structSig = scanStructureSignals(rel, info.testText, info.language, info.kind);
       if (structSig) structureSignals.push(structSig);
 
-      const declared = extractDeclaredSymbols(info.testText, info.language);
-      if (declared.length > 0) testFileSymbolsByFile.set(rel, declared);
+      if (!info.generated) {
+        const declared = extractDeclaredSymbols(info.testText, info.language);
+        if (declared.length > 0) testFileSymbolsByFile.set(rel, declared);
+      }
 
       const doubles = extractTestDoubleTargets(info.testText, info.language);
       if (doubles.length > 0) doubleTargetsByFile.set(rel, doubles);
