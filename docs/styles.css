@@ -1,51 +1,52 @@
 /* ==========================================================================
-   Certify — Test Proof & Coverage Precision Design System
-   Dark slate bands, Schibsted Grotesk + Public Sans + JetBrains Mono,
-   Verified Teal accent (#2dd4bf), tight architectural hairline frames.
+   Certify — Warm Parchment & Verdigris Design System
+   Warm linen / archival beige bands (#f6f2ea / #eee8dc), Schibsted Grotesk +
+   Public Sans + JetBrains Mono, Verdigris Teal (#0f766e), warm charcoal ink.
    ========================================================================== */
 
 :root {
-  color-scheme: dark;
-  --bg: #0c1017;
-  --bg-tinted: #111722;
-  --surface: #141b27;
-  --surface-muted: #1b2434;
-  --surface-before: #121925;
+  color-scheme: light;
+  --bg: #f6f2ea;
+  --bg-tinted: #eee8dc;
+  --surface: #fbf9f4;
+  --surface-muted: #e8e1d3;
+  --surface-before: #f2ede3;
 
-  --ink: #f1f5f9;
-  --ink-secondary: #c1cbd8;
-  --ink-muted: #92a0b2;
+  --ink: #1c1917;
+  --ink-secondary: #4c463f;
+  --ink-muted: #70685f;
 
-  --border: rgba(241, 245, 249, 0.1);
-  --border-strong: rgba(241, 245, 249, 0.2);
-  --shadow-frame: 0 2px 6px rgba(0, 0, 0, 0.35), 0 20px 44px -18px rgba(0, 0, 0, 0.6);
-  --shadow-subtle: 0 1px 3px rgba(0, 0, 0, 0.3);
+  --border: rgba(28, 25, 23, 0.11);
+  --border-strong: rgba(28, 25, 23, 0.2);
+  --shadow-frame: 0 2px 6px rgba(28, 25, 23, 0.06), 0 18px 36px -18px rgba(28, 25, 23, 0.15);
+  --shadow-subtle: 0 1px 2px rgba(28, 25, 23, 0.06);
 
-  /* Certify's Verified Teal + semantic signals */
-  --accent: #2dd4bf;
-  --accent-hover: #5eead4;
-  --accent-mark: #2dd4bf;
-  --accent-soft: rgba(45, 212, 191, 0.14);
-  --accent-border: rgba(45, 212, 191, 0.34);
+  /* Certify's Verdigris Teal + semantic signals calibrated for warm paper */
+  --accent: #0f766e;
+  --accent-hover: #0d5e58;
+  --accent-mark: #0f766e;
+  --accent-soft: rgba(15, 118, 110, 0.1);
+  --accent-border: rgba(15, 118, 110, 0.28);
 
-  --danger: #fb7185;
-  --danger-bg: rgba(251, 113, 133, 0.12);
-  --danger-border: rgba(251, 113, 133, 0.32);
+  --danger: #be123c;
+  --danger-bg: rgba(190, 18, 60, 0.09);
+  --danger-border: rgba(190, 18, 60, 0.26);
 
-  --warn: #fbbf24;
-  --warn-bg: rgba(251, 191, 36, 0.12);
-  --warn-border: rgba(251, 191, 36, 0.32);
+  --warn: #a16207;
+  --warn-bg: rgba(180, 83, 9, 0.1);
+  --warn-border: rgba(180, 83, 9, 0.28);
 
-  --ok: #34d399;
-  --ok-bg: rgba(52, 211, 153, 0.12);
-  --ok-border: rgba(52, 211, 153, 0.32);
+  --ok: #0f766e;
+  --ok-bg: rgba(15, 118, 110, 0.1);
+  --ok-border: rgba(15, 118, 110, 0.28);
 
-  --code-bg: #080b10;
-  --code-surface: #111722;
-  --code-ink: #eef2f7;
-  --code-muted: #909eb0;
+  --code-bg: #1c1917;
+  --code-surface: #26221f;
+  --code-ink: #f4efe6;
+  --code-muted: #a89f93;
   --code-accent: #5eead4;
-  --code-border: rgba(241, 245, 249, 0.14);
+  --inline-code-ink: #0f766e;
+  --code-border: rgba(244, 239, 230, 0.14);
 
   --font-display: "Schibsted Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-sans: "Public Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -985,9 +986,9 @@ button {
 }
 
 .stage-output .t-dim { color: var(--code-muted); }
-.stage-output .t-ok { color: var(--ok); }
-.stage-output .t-warn { color: var(--warn); }
-.stage-output .t-err { color: var(--danger); }
+.stage-output .t-ok { color: #34d399; }
+.stage-output .t-warn { color: #fbbf24; }
+.stage-output .t-err { color: #fb7185; }
 
 .stage-badge {
   display: inline-flex;
@@ -1655,7 +1656,7 @@ button {
 .ex-stage-head code,
 .ex-compare-title code {
   font-size: 0.9em;
-  color: var(--code-accent);
+  color: var(--inline-code-ink);
 }
 
 .ex-pill {
@@ -1794,7 +1795,25 @@ button {
 .ex-terminal-title {
   font-family: var(--font-mono);
   font-size: 12.5px;
-  color: var(--ink-secondary);
+  color: var(--code-ink);
+}
+
+.ex-terminal-bar .ex-pill-ok {
+  background: rgba(52, 211, 153, 0.16);
+  color: #6ee7b7;
+  border-color: rgba(52, 211, 153, 0.35);
+}
+
+.ex-terminal-bar .ex-pill-warn {
+  background: rgba(251, 191, 36, 0.16);
+  color: #fcd34d;
+  border-color: rgba(251, 191, 36, 0.35);
+}
+
+.ex-terminal-bar .ex-pill-danger {
+  background: rgba(251, 113, 133, 0.18);
+  color: #fda4af;
+  border-color: rgba(251, 113, 133, 0.38);
 }
 
 .ex-terminal-body {
@@ -2184,7 +2203,7 @@ button {
 }
 
 .cov-swatch-base {
-  background: #475569;
+  background: #a89f93;
 }
 
 .cov-swatch-gain {
@@ -2223,7 +2242,7 @@ button {
   position: relative;
   height: 10px;
   border-radius: 999px;
-  background: var(--code-bg);
+  background: var(--surface-muted);
   border: 1px solid var(--border);
   overflow: hidden;
 }
@@ -2242,7 +2261,7 @@ button {
 }
 
 .cov-fill-base {
-  background: #475569;
+  background: #a89f93;
 }
 
 .cov-nums {
