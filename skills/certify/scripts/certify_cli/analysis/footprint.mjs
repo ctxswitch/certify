@@ -13,6 +13,7 @@ import {
   splitInlineTests,
   walkRepoFiles,
 } from "./files.mjs";
+import { buildOrUpdateTestGraph, projectTestGraph } from "./graph.mjs";
 import { scanReliabilitySignals } from "./reliability.mjs";
 import {
   aggregateDoubleSignals,
@@ -279,7 +280,13 @@ export function measureFootprint(cfg, opts = {}) {
   const redeclaredHelpers = aggregateRedeclaredHelpers(existingScaffolding, testFileSymbolsByFile);
   const mockSignals = aggregateDoubleSignals(doubleTargetsByFile);
 
-  return {
+  let testGraph = null;
+  if (opts.includeGraph !== false) {
+    const graph = buildOrUpdateTestGraph(cfg, { persist: Boolean(opts.saveGraph) });
+    testGraph = projectTestGraph(graph, files);
+  }
+
+  const out = {
     scope,
     files_scanned: files.length,
     test_file_count: testFiles.length,
@@ -300,4 +307,6 @@ export function measureFootprint(cfg, opts = {}) {
     redeclared_helpers: redeclaredHelpers,
     mock_signals: mockSignals,
   };
+  if (testGraph) out.test_graph = testGraph;
+  return out;
 }

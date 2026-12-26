@@ -20,13 +20,13 @@ Identify:
 
 Show the exact additions/updates to `.certify/config.json` and confirm that existing `waivers` and `ignore_paths` remain intact. Wait for user confirmation if suites or commands are changing materially.
 
-## Step 3: Apply and verify
+## Step 3: Apply, refresh test graph, and verify
 
-Update `.certify/config.json` cleanly, then verify:
+Update `.certify/config.json` cleanly, then rebuild `.certify/graph.json` and verify:
 
 ```bash
+<skill-dir>/scripts/certify footprint --all --save-graph
 <skill-dir>/scripts/certify doctor
-<skill-dir>/scripts/certify footprint
 ```
 
-Report the updated suite count, footprint summary, and any remaining doctor notes.
+Report the updated suite count, footprint & test-graph summary, and any remaining doctor notes.

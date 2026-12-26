@@ -18,7 +18,7 @@ Read `<skill-dir>/reference/test-anti-patterns.md` and [run-format.md](run-forma
 ## Step 2: Plan clean consolidations
 
 For each target group (from ledger `T<n>` IDs or the target scope):
-- Inspect `existing_scaffolding` (files + declared symbols), `redeclared_helpers`, `structure_signals`, and `mock_signals` from `certify footprint` as directional leads: verify in code and migrate duplicated test harnesses, fake clients/servers, or repeated setup/mock boilerplate into the repo's shared test scaffolding rather than keeping duplicate local copies.
+- Inspect `test_graph` (`duplicate_interface_mocks`, `multi_module_tests`, `overlapping_tests`, per-file `local_helper_loc` & `largest_local_helper`, `tested_modules`) plus `existing_scaffolding`, `redeclared_helpers`, `structure_signals`, and `mock_signals` from `certify footprint` as directional leads: verify in code and migrate duplicated mock implementations, fake servers, or repeated setup/mock boilerplate into shared test scaffolding rather than keeping duplicate local copies.
 - **Default to table-driven / parameterized tests** whenever multiple small one-off test functions exercise input, validation, parser, authorization, or error variants of one shared rule—always including descriptive case labels so failures name the exact broken case.
 - Separate chained multi-contract tests (where unrelated workflows are run sequentially and an early failure masks downstream assertions) into focused per-contract tests sharing one clean harness, and move heavyweight integration harnesses out of inline unit-test blocks in production files into integration test suites. *(Over-correction guard: never build an opaque custom test DSL that hides test intent, and never split cohesive test files or clean table-driven tests solely for line count.)*
 - Consolidate heavy fixtures by sharing read-only setup or isolating per-case state cleanly inside a shared harness—never introduce cross-test state pollution!
@@ -37,6 +37,6 @@ After **each** batch:
 
 ## Step 4: Verify, close ledger, and report
 
-1. Confirm the diff touches only tests, helpers, and fixtures; re-run `<skill-dir>/scripts/certify footprint <target> --json` and record the **post-consolidation wall-clock runtime** of the canonical test command.
-2. Close resolved ledger IDs (`certify ledger update <ID> --status fixed`).
-3. Delete `.cache/certify/<session>/` once all closing checks pass and report before/after footprint, before/after wall-clock runtime delta, exact coverage comparison, and consolidated groups.
+1. Confirm the diff touches only tests, helpers, and fixtures; re-run `<skill-dir>/scripts/certify footprint <target> --json` and verify before/after `test_graph` delta (`duplicate_interface_mocks`, `multi_module_tests`, `overlapping_tests`, `local_helper_loc`) alongside post-consolidation wall-clock runtime.
+2. **No silent partial closes:** Only mark a `T<n>` ledger ID `fixed` when every part of its fix is actually resolved; report any unaddressed sub-item explicitly as `DEFERRED` with its blocker and keep the finding open.
+3. Delete `.cache/certify/<session>/` once all closing checks pass and report before/after footprint & graph delta, before/after wall-clock runtime delta, exact coverage comparison, and consolidated groups.

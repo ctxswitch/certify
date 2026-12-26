@@ -133,12 +133,18 @@ function cmdFootprint(cfg, positionals, flags) {
     useDiff: Boolean(flags.diff),
     scanAll: Boolean(flags.all) || positionals.length === 0,
     baseBranch: typeof flags.base === "string" ? flags.base : null,
+    saveGraph: Boolean(flags["save-graph"]),
   });
   if (flags.json) return outJson(res);
+  const g = res.test_graph;
+  const graphLine = g
+    ? `Graph: ${g.summary.total_edges} edges | ${g.duplicate_interface_mocks.length} duplicate mock interface(s) | ${g.multi_module_tests.length} multi-module test(s) | ${g.overlapping_tests.length} overlapping pair(s) | ${g.zero_assertion_tests.length} zero-assertion test(s)\n`
+    : "";
   process.stdout.write(
     `Scope: ${res.scope}\n` +
       `Test files: ${res.test_file_count} (+${res.inline_test_file_count} inline, ${res.existing_scaffolding.length} shared helper(s)) | Cases: ${res.test_cases} | Test LOC: ${res.test_loc} | Prod LOC: ${res.prod_loc}\n` +
-      `Signals (directional): ${res.reliability_signals.length} reliability | ${res.structure_signals.length} structure | ${res.redeclared_helpers.length} redeclared helper(s) | ${res.mock_signals.repeated_doubles.length} repeated mock target(s)\n`,
+      `Signals (directional): ${res.reliability_signals.length} reliability | ${res.structure_signals.length} structure | ${res.redeclared_helpers.length} redeclared helper(s) | ${res.mock_signals.repeated_doubles.length} repeated mock target(s)\n` +
+      graphLine,
   );
 }
 

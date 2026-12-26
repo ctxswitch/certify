@@ -18,6 +18,7 @@ import {
   walkRepoFiles,
 } from "../../skills/certify/scripts/certify_cli/analysis/files.mjs";
 import { measureFootprint } from "../../skills/certify/scripts/certify_cli/analysis/footprint.mjs";
+import { buildOrUpdateTestGraph, projectTestGraph } from "../../skills/certify/scripts/certify_cli/analysis/graph.mjs";
 import { discoverRepo } from "../../skills/certify/scripts/certify_cli/analysis/discover.mjs";
 import { runDoctor } from "../../skills/certify/scripts/certify_cli/analysis/doctor.mjs";
 import { parseCoverageFile } from "../../skills/certify/scripts/certify_cli/coverage/parsers.mjs";
@@ -1146,5 +1147,175 @@ test("inventories repo-wide test scaffolding and classifies git diffs including 
       "src/math.zig",
     ]);
     assert.deepEqual(diff.test_helper_files_changed, ["crates/test_utils/src/new_helper.rs"]);
+  });
+});
+
+test("builds incremental .certify/graph.json and projects cross-language test relationships accurately", () => {
+  withTempRepo((dir) => {
+    // Monorepo Rust crate + unrelated sibling crate (verifies no cross-crate false matches)
+    writeFile(dir, "crates/core/src/auth.rs", "pub fn verify_token() {}\npub fn unused_export() {}\n");
+    writeFile(dir, "crates/core/src/store.rs", "pub fn load_record() {}\n");
+    writeFile(dir, "crates/core/src/notify.rs", "pub fn send_alert() {}\n");
+    writeFile(dir, "crates/other/src/io.rs", "pub fn accept() {}\npub fn orphan_other_fn() {}\n");
+    writeFile(dir, "crates/test_utils/src/net.rs", "pub fn shared_net_fixture() {}\n");
+
+    const bigHelperLines = Array.from({ length: 18 }, (_, i) => `  let _v${i} = ${i};`).join("\n");
+    writeFile(
+      dir,
+      "crates/core/tests/flow_contract.rs",
+      [
+        "use core::auth;",
+        "use core::store;",
+        "use core::notify;",
+        "use test_utils::net;",
+        "use external_crate::http::Client;",
+        "",
+        "struct MockA;",
+        "impl Policy for MockA { fn verify_token(&self) {} }",
+        "struct MockB;",
+        "impl Policy for MockB { fn verify_token(&self) {} }",
+        "struct FixedClock;",
+        "impl Clock for FixedClock { fn now(&self) {} }",
+        "impl Default for FixedClock { fn default() -> Self { Self } }",
+        "",
+        "fn local_harness() {",
+        bigHelperLines,
+        "  shared_net_fixture();",
+        "  accept();",
+        "}",
+        "",
+        "#[test]",
+        "fn mega_multi_module_test() {",
+        "  local_harness();",
+        "  auth::verify_token();",
+        "  store::load_record();",
+        "  notify::send_alert();",
+        "  assert_eq!(1, 1);",
+        "}",
+        "",
+        "#[test]",
+        "fn overlapping_a() {",
+        "  auth::verify_token();",
+        "  store::load_record();",
+        "  assert!(true);",
+        "}",
+        "",
+        "#[test]",
+        "fn overlapping_b() {",
+        "  auth::verify_token();",
+        "  store::load_record();",
+        "}",
+      ].join("\n"),
+    );
+
+    // Cross-file duplicate Clock mock in another crate
+    writeFile(
+      dir,
+      "crates/other/tests/clock_test.rs",
+      "struct ManualClock;\nimpl Clock for ManualClock { fn now(&self) {} }\n#[test]\nfn checks() { assert!(true); }\n",
+    );
+
+    // TypeScript + Python duplicate interface mocks (skipping stdlib Error / TestCase)
+    writeFile(
+      dir,
+      "web/src/auth.ts",
+      "export function signIn() { return true; }\nexport function neverTested() { return false; }\n",
+    );
+    writeFile(
+      dir,
+      "web/src/a.test.ts",
+      `import { signIn } from "./auth";\nclass StubAuth implements AuthProvider {}\nclass Boom extends Error {}\nit("signs in", () => { expect(signIn()).toBe(true); });\n`,
+    );
+    writeFile(
+      dir,
+      "web/src/b.test.ts",
+      `class FakeAuth implements AuthProvider {}\nit("ok", () => { expect(1).toBe(1); });\n`,
+    );
+    writeFile(
+      dir,
+      "py/tests/test_repo.py",
+      "class FakeRepo(BaseRepo):\n    pass\nclass StubRepo(BaseRepo):\n    pass\nclass MyCase(TestCase):\n    pass\ndef test_ok():\n    assert True\n",
+    );
+    writeFile(
+      dir,
+      ".certify/config.json",
+      JSON.stringify({
+        schema: 1,
+        test_command: "cargo test",
+        coverage_command: "cargo llvm-cov",
+        suites: [{ name: "all", language: "rust", source_paths: ["crates/**"], test_paths: ["crates/**/tests/**"] }],
+      }),
+    );
+
+    const cfg = loadConfig(dir);
+
+    // Doctor emits P3 missing_graph (still healthy) before graph is saved
+    const docBefore = runDoctor(cfg);
+    assert.equal(docBefore.healthy, true);
+    assert.equal(docBefore.issues.some((i) => i.severity === "P3" && i.kind === "missing_graph"), true);
+
+    // Build & persist via CLI `--save-graph`
+    const fpJson = JSON.parse(
+      execFileSync(CLI_BIN, ["footprint", "--all", "--save-graph", "--root", dir, "--json"], { encoding: "utf8" }),
+    );
+    assert.equal(fs.existsSync(path.join(dir, ".certify/graph.json")), true);
+    assert.equal(fpJson.test_graph.summary.files_indexed > 0, true);
+
+    // Doctor clears missing_graph once persisted
+    const docAfter = runDoctor(cfg);
+    assert.equal(docAfter.issues.some((i) => i.kind === "missing_graph"), false);
+
+    // Incremental SHA-256 cache: second build reparses 0 files; editing 1 file reparses only 1
+    const g2 = buildOrUpdateTestGraph(cfg, { persist: true });
+    assert.equal(g2.stats.reparsed, 0);
+    writeFile(dir, "web/src/b.test.ts", `class FakeAuth implements AuthProvider {}\nit("ok", () => { expect(2).toBe(2); });\n`);
+    const g3 = buildOrUpdateTestGraph(cfg, { persist: true });
+    assert.equal(g3.stats.reparsed, 1);
+
+    // Project scoped view for Rust test + prod files
+    const proj = projectTestGraph(g3, [
+      "crates/core/tests/flow_contract.rs",
+      "crates/core/src/auth.rs",
+      "web/src/a.test.ts",
+      "web/src/auth.ts",
+      "py/tests/test_repo.py",
+    ]);
+
+    const rustFile = proj.test_files.find((f) => f.file === "crates/core/tests/flow_contract.rs");
+    assert.equal(rustFile.largest_local_helper.name, "local_harness");
+    assert.equal(rustFile.largest_local_helper.loc >= 20, true);
+    // External crate `external_crate::http` filtered out; only internal prod modules remain
+    assert.deepEqual(rustFile.tested_modules, ["core::auth", "core::notify", "core::store"]);
+    // Cross-crate `crates/other/src/io.rs::accept` must NOT pollute subject_files
+    assert.equal(rustFile.subject_files.some((s) => s.file.startsWith("crates/other/")), false);
+
+    // Trait-impl method `verify_token` on MockA must NOT steal prod edge from `core::auth::verify_token`
+    const mega = rustFile.tests.find((t) => t.name === "mega_multi_module_test");
+    assert.equal(mega.prod_calls.includes("verify_token"), true);
+    assert.equal(mega.local_helpers_used.some((h) => h.name === "local_harness"), true);
+    assert.equal(mega.shared_helpers_used.includes("crates/test_utils/src/net.rs::shared_net_fixture"), true);
+
+    // Multi-module test flagged
+    assert.equal(proj.multi_module_tests.some((m) => m.name === "mega_multi_module_test" && m.prod_modules.length === 3), true);
+
+    // Duplicate interface mocks caught across Rust (same-file Policy + cross-file Clock), TS (AuthProvider), Python (BaseRepo),
+    // while stdlib Default / Error / TestCase are skipped
+    const dupIfaces = new Map(proj.duplicate_interface_mocks.map((d) => [d.interface, d]));
+    assert.equal(dupIfaces.get("Policy")?.count, 2);
+    assert.equal(dupIfaces.get("Clock")?.count, 2);
+    assert.equal(dupIfaces.get("AuthProvider")?.count, 2);
+    assert.equal(dupIfaces.get("BaseRepo")?.count, 2);
+    assert.equal(dupIfaces.has("Default"), false);
+    assert.equal(dupIfaces.has("Error"), false);
+    assert.equal(dupIfaces.has("TestCase"), false);
+
+    // Overlapping tests, zero-assertion test, and uncalled public prod symbols detected
+    assert.equal(
+      proj.overlapping_tests.some((o) => o.tests.some((t) => t.name === "overlapping_a") && o.tests.some((t) => t.name === "overlapping_b")),
+      true,
+    );
+    assert.equal(proj.zero_assertion_tests.some((z) => z.name === "overlapping_b"), true);
+    assert.equal(proj.uncalled_prod_symbols.some((u) => u.file === "crates/core/src/auth.rs" && u.name === "unused_export"), true);
+    assert.equal(proj.uncalled_prod_symbols.some((u) => u.file === "web/src/auth.ts" && u.name === "neverTested"), true);
   });
 });

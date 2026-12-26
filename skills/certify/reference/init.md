@@ -72,6 +72,13 @@ Initialize `.certify/ledger.json` if it does not exist:
 }
 ```
 
-## Step 4: Verify and hand off
+## Step 4: Build test graph, verify, and hand off
 
-Run `<skill-dir>/scripts/certify doctor` and `<skill-dir>/scripts/certify footprint` to confirm the config is clean and matches real files. Suggest committing `.certify/config.json` and `.certify/ledger.json` (and adding `.cache/` to `.gitignore`), then offer `/certify audit` as the next step.
+Build the initial 13-language test relationship graph (`.certify/graph.json`) and verify config health:
+
+```bash
+<skill-dir>/scripts/certify footprint --all --save-graph
+<skill-dir>/scripts/certify doctor
+```
+
+Suggest committing `.certify/config.json` and `.certify/ledger.json` (and adding `.certify/graph.json` and `.cache/` to `.gitignore`), then offer `/certify audit` as the next step.

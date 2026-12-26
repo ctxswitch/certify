@@ -262,7 +262,7 @@ function detectTooling(repoRoot, footprint) {
 }
 
 export function discoverRepo(cfg) {
-  const footprint = measureFootprint(cfg, { scanAll: true });
+  const footprint = measureFootprint(cfg, { scanAll: true, includeGraph: false });
   const tooling = detectTooling(cfg.repoRoot, footprint);
   const primary = tooling[0] || null;
 

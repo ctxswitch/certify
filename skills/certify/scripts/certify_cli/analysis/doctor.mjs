@@ -5,6 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { globMatch } from "../core/config.mjs";
+import { graphPath } from "../core/graph_store.mjs";
 import { listFindings } from "../core/ledger.mjs";
 import { walkRepoFiles } from "./files.mjs";
 
@@ -107,6 +108,14 @@ export function runDoctor(cfg) {
         detail: `Open finding ${f.id} is stale (referenced files changed since last check).`,
       });
     }
+  }
+
+  if (!fs.existsSync(graphPath(cfg))) {
+    issues.push({
+      severity: "P3",
+      kind: "missing_graph",
+      detail: "No .certify/graph.json cache found. Run /certify sync to build the test relationship graph.",
+    });
   }
 
   const cacheDir = path.join(cfg.repoRoot, ".cache", "certify");
