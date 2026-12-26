@@ -7,12 +7,12 @@ import path from "node:path";
 import { globMatch, loadConfig, normalizeRelPath } from "./core/config.mjs";
 import { addFindings, listFindings, openSummary, updateFinding } from "./core/ledger.mjs";
 import { computeScore } from "./core/scoring.mjs";
-import { collectGitDiff, gitChangedFiles } from "./analysis/files.mjs";
+import { collectGitDiff, gitChangedFiles, isTestFilePath, isTestHelperPath, SKIP_DIRS } from "./analysis/files.mjs";
 import { measureFootprint } from "./analysis/footprint.mjs";
 import { discoverRepo } from "./analysis/discover.mjs";
 import { runDoctor } from "./analysis/doctor.mjs";
 import { parseCoverageFile } from "./coverage/parsers.mjs";
-import { compareCoverage, summarizeCoverage, uncoveredClusters } from "./coverage/compare.mjs";
+import { compareCoverage, filterCoverageReport, summarizeCoverage, uncoveredClusters } from "./coverage/compare.mjs";
 
 const BOOLEAN_FLAGS = new Set(["json", "diff", "all", "help"]);
 
@@ -48,7 +48,7 @@ function parseArgs(argv) {
   return { flags, positionals };
 }
 
-function resolveGlobArtifact(repoRoot, pattern) {
+function resolveGlobArtifact(cfg, pattern) {
   const matches = [];
   function walk(dir) {
     let entries;
@@ -58,17 +58,17 @@ function resolveGlobArtifact(repoRoot, pattern) {
       return;
     }
     for (const entry of entries) {
-      if (entry.name === ".git" || entry.name === "node_modules") continue;
+      if (SKIP_DIRS.has(entry.name)) continue;
       const abs = path.join(dir, entry.name);
-      const rel = normalizeRelPath(path.relative(repoRoot, abs));
+      const rel = normalizeRelPath(path.relative(cfg.repoRoot, abs));
       if (entry.isDirectory()) {
-        walk(abs);
+        if (!cfg.isIgnored(`${rel}/`)) walk(abs);
       } else if (entry.isFile() && globMatch(rel, pattern)) {
         matches.push({ abs, mtimeMs: fs.statSync(abs).mtimeMs });
       }
     }
   }
-  walk(repoRoot);
+  walk(cfg.repoRoot);
   matches.sort((a, b) => b.mtimeMs - a.mtimeMs);
   return matches[0]?.abs || null;
 }
@@ -77,7 +77,7 @@ function resolveCoveragePath(cfg, explicitPath) {
   if (explicitPath) return path.resolve(explicitPath);
   if (!cfg.coverageArtifact) return null;
   if (cfg.coverageArtifact.includes("*") || cfg.coverageArtifact.includes("?")) {
-    const resolved = resolveGlobArtifact(cfg.repoRoot, cfg.coverageArtifact);
+    const resolved = resolveGlobArtifact(cfg, cfg.coverageArtifact);
     if (!resolved) throw new Error(`No coverage artifact matching glob "${cfg.coverageArtifact}" in ${cfg.repoRoot}`);
     return resolved;
   }
@@ -137,19 +137,23 @@ function cmdFootprint(cfg, positionals, flags) {
   if (flags.json) return outJson(res);
   process.stdout.write(
     `Scope: ${res.scope}\n` +
-      `Test files: ${res.test_file_count} (+${res.inline_test_file_count} inline, ${res.existing_scaffolding.length} shared helper(s)) | Cases: ${res.test_cases} | Test LOC: ${res.test_loc} | Prod LOC: ${res.prod_loc}\n` +
-      `Reliability hints: ${res.reliability_signals.length} file(s) | Sprawl/scaffolding hints: ${res.sprawl_signals.length} file(s)${res.repeated_module_mocks.length ? `, ${res.repeated_module_mocks.length} repeated mock target(s)` : ""}${res.duplicated_harnesses.length ? `, ${res.duplicated_harnesses.length} duplicated harness(es)` : ""}\n`,
+      `Test files: ${res.test_file_count} (+${res.inline_test_file_count} inline, ${res.existing_scaffolding.length} shared helper(s)) | Cases: ${res.test_cases} | Test LOC: ${res.test_loc} | Prod LOC: ${res.prod_loc}\n`,
   );
+}
+
+function isProductionCoverageFile(cfg, relFile) {
+  return !cfg.isIgnored(relFile) && !isTestFilePath(relFile, cfg) && !isTestHelperPath(relFile, cfg);
 }
 
 function cmdCoverage(cfg, positionals, flags) {
   const sub = positionals[0];
   const format = typeof flags.format === "string" ? flags.format : cfg.coverageFormat || "auto";
+  const filterFile = (f) => isProductionCoverageFile(cfg, f);
 
   if (sub === "summary") {
     const file = resolveCoveragePath(cfg, positionals[1]);
     if (!file) throw new Error("Usage: certify coverage summary <coverage-file> [--format <fmt>] [--json]");
-    const parsed = parseCoverageFile(file, { format, repoRoot: cfg.repoRoot });
+    const parsed = filterCoverageReport(parseCoverageFile(file, { format, repoRoot: cfg.repoRoot }), filterFile);
     const summary = summarizeCoverage(parsed);
     const gaps = uncoveredClusters(parsed);
     const payload = { summary, uncovered_clusters: gaps };
@@ -168,7 +172,7 @@ function cmdCoverage(cfg, positionals, flags) {
     }
     const baseParsed = parseCoverageFile(baseFile, { format, repoRoot: cfg.repoRoot });
     const currParsed = parseCoverageFile(currFile, { format, repoRoot: cfg.repoRoot });
-    const diff = compareCoverage(baseParsed, currParsed);
+    const diff = compareCoverage(baseParsed, currParsed, { filterFile });
     if (flags.json) {
       outJson(diff);
     } else {

@@ -4,10 +4,12 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { normalizeRelPath } from "../core/config.mjs";
+import { SKIP_DIRS } from "./files.mjs";
 import { measureFootprint } from "./footprint.mjs";
 
-function exists(repoRoot, rel) {
-  return fs.existsSync(path.join(repoRoot, rel));
+function exists(dir, rel) {
+  return fs.existsSync(path.join(dir, rel));
 }
 
 function readJsonSafe(filePath) {
@@ -18,67 +20,99 @@ function readJsonSafe(filePath) {
   }
 }
 
-function detectNodeCommands(repoRoot) {
-  const pkgPath = path.join(repoRoot, "package.json");
+function detectNodeRunner(pkgDir) {
+  if (exists(pkgDir, "bun.lock") || exists(pkgDir, "bun.lockb")) return "bun";
+  if (exists(pkgDir, "pnpm-lock.yaml")) return "pnpm";
+  if (exists(pkgDir, "yarn.lock")) return "yarn";
+  return "npm";
+}
+
+function wrapDirCmd(relDir, cmd) {
+  if (!cmd) return "";
+  return relDir ? `cd ${relDir} && ${cmd}` : cmd;
+}
+
+function detectNodeCommands(pkgDir, relDir) {
+  const pkgPath = path.join(pkgDir, "package.json");
   const pkg = readJsonSafe(pkgPath);
   if (!pkg) return null;
   const scripts = pkg.scripts || {};
   const deps = { ...(pkg.dependencies || {}), ...(pkg.devDependencies || {}) };
+  const runner = detectNodeRunner(pkgDir);
+  const runPrefix = runner === "yarn" ? "yarn" : `${runner} run`;
 
-  let testCmd = scripts.test ? "npm test" : "";
+  let testCmd = scripts.test ? (runner === "npm" ? "npm test" : `${runPrefix} test`) : "";
   let covCmd = "";
   let covArtifact = "";
   let covFormat = "auto";
 
   if (scripts["test:coverage"] || scripts.coverage) {
     const key = scripts["test:coverage"] ? "test:coverage" : "coverage";
-    covCmd = `npm run ${key}`;
+    covCmd = `${runPrefix} ${key}`;
+    covArtifact = relDir ? `${relDir}/coverage/lcov.info` : "coverage/lcov.info";
   } else if (deps.vitest) {
     testCmd = testCmd || "npx vitest run";
     covCmd = "npx vitest run --coverage --coverage.reporter=lcov --coverage.reporter=json-summary";
-    covArtifact = "coverage/lcov.info";
+    covArtifact = relDir ? `${relDir}/coverage/lcov.info` : "coverage/lcov.info";
     covFormat = "lcov";
   } else if (deps.jest) {
     testCmd = testCmd || "npx jest";
     covCmd = "npx jest --coverage --coverageReporters=lcov --coverageReporters=json-summary";
-    covArtifact = "coverage/lcov.info";
+    covArtifact = relDir ? `${relDir}/coverage/lcov.info` : "coverage/lcov.info";
     covFormat = "lcov";
   } else if (deps.c8) {
     covCmd = `npx c8 --reporter=lcov ${testCmd || "npm test"}`;
-    covArtifact = "coverage/lcov.info";
+    covArtifact = relDir ? `${relDir}/coverage/lcov.info` : "coverage/lcov.info";
     covFormat = "lcov";
   } else if (scripts.test && scripts.test.includes("node --test")) {
     covCmd = scripts.test.replace(
       /node\s+--test/,
       "node --test --experimental-test-coverage --test-reporter=lcov --test-reporter-destination=coverage/lcov.info",
     );
-    covArtifact = "coverage/lcov.info";
+    covArtifact = relDir ? `${relDir}/coverage/lcov.info` : "coverage/lcov.info";
     covFormat = "lcov";
   }
 
-  return { language: deps.typescript ? "typescript" : "javascript", testCmd, covCmd, covArtifact, covFormat };
+  return {
+    language: deps.typescript ? "typescript" : "javascript",
+    testCmd: wrapDirCmd(relDir, testCmd),
+    covCmd: wrapDirCmd(relDir, covCmd),
+    covArtifact,
+    covFormat,
+  };
 }
 
-function detectTooling(repoRoot) {
+function detectToolingInDir(absDir, relDir, footprint) {
   const detected = [];
+  const manifestPath = (name) => (relDir ? `${relDir}/${name}` : name);
+  const artifactPath = (rel) => (relDir ? `${relDir}/${rel}` : rel);
 
-  if (exists(repoRoot, "Cargo.toml")) {
-    detected.push({
-      language: "rust",
-      manifest: "Cargo.toml",
-      test_command: "cargo test --workspace",
-      coverage_command: "cargo llvm-cov --workspace --lcov --output-path coverage/lcov.info",
-      coverage_artifact: "coverage/lcov.info",
-      coverage_format: "lcov",
-    });
+  if (exists(absDir, "Cargo.toml")) {
+    const cargoText = fs.readFileSync(path.join(absDir, "Cargo.toml"), "utf8");
+    const isWs = /^\s*\[workspace\]/m.test(cargoText);
+    if (!relDir || isWs) {
+      detected.push({
+        language: "rust",
+        manifest: manifestPath("Cargo.toml"),
+        test_command: wrapDirCmd(relDir, isWs ? "cargo test --workspace" : "cargo test"),
+        coverage_command: wrapDirCmd(
+          relDir,
+          isWs
+            ? "cargo llvm-cov --workspace --lcov --output-path coverage/lcov.info"
+            : "cargo llvm-cov --lcov --output-path coverage/lcov.info",
+        ),
+        coverage_artifact: artifactPath("coverage/lcov.info"),
+        coverage_format: "lcov",
+      });
+    }
   }
 
-  if (exists(repoRoot, "package.json")) {
-    const node = detectNodeCommands(repoRoot);
+  if (exists(absDir, "package.json")) {
+    const node = detectNodeCommands(absDir, relDir);
     if (node) {
       detected.push({
         language: node.language,
-        manifest: "package.json",
+        manifest: manifestPath("package.json"),
         test_command: node.testCmd,
         coverage_command: node.covCmd,
         coverage_artifact: node.covArtifact,
@@ -87,119 +121,121 @@ function detectTooling(repoRoot) {
     }
   }
 
-  if (exists(repoRoot, "go.mod")) {
+  if (exists(absDir, "go.mod")) {
     detected.push({
       language: "go",
-      manifest: "go.mod",
-      test_command: "go test ./...",
-      coverage_command: "go test -covermode=count -coverprofile=coverage/cover.out ./...",
-      coverage_artifact: "coverage/cover.out",
+      manifest: manifestPath("go.mod"),
+      test_command: wrapDirCmd(relDir, "go test ./..."),
+      coverage_command: wrapDirCmd(relDir, "go test -covermode=count -coverprofile=coverage/cover.out ./..."),
+      coverage_artifact: artifactPath("coverage/cover.out"),
       coverage_format: "gocover",
     });
   }
 
-  if (exists(repoRoot, "pyproject.toml") || exists(repoRoot, "pytest.ini") || exists(repoRoot, "setup.py")) {
-    const manifest = exists(repoRoot, "pyproject.toml")
+  if (exists(absDir, "pyproject.toml") || exists(absDir, "pytest.ini") || exists(absDir, "setup.py")) {
+    const manifest = exists(absDir, "pyproject.toml")
       ? "pyproject.toml"
-      : exists(repoRoot, "pytest.ini")
+      : exists(absDir, "pytest.ini")
         ? "pytest.ini"
         : "setup.py";
     detected.push({
       language: "python",
-      manifest,
-      test_command: "pytest",
-      coverage_command: "pytest --cov=. --cov-branch --cov-report=xml:coverage/coverage.xml",
-      coverage_artifact: "coverage/coverage.xml",
+      manifest: manifestPath(manifest),
+      test_command: wrapDirCmd(relDir, "pytest"),
+      coverage_command: wrapDirCmd(relDir, "pytest --cov=. --cov-branch --cov-report=xml:coverage/coverage.xml"),
+      coverage_artifact: artifactPath("coverage/coverage.xml"),
       coverage_format: "cobertura",
     });
   }
 
-  if (exists(repoRoot, "pom.xml")) {
+  if (exists(absDir, "pom.xml")) {
     detected.push({
       language: "java",
-      manifest: "pom.xml",
-      test_command: "mvn test",
-      coverage_command: "mvn test jacoco:report",
-      coverage_artifact: "target/site/jacoco/jacoco.xml",
+      manifest: manifestPath("pom.xml"),
+      test_command: wrapDirCmd(relDir, "mvn test"),
+      coverage_command: wrapDirCmd(relDir, "mvn test jacoco:report"),
+      coverage_artifact: artifactPath("target/site/jacoco/jacoco.xml"),
       coverage_format: "jacoco",
     });
-  } else if (exists(repoRoot, "build.gradle") || exists(repoRoot, "build.gradle.kts")) {
-    const isKts = exists(repoRoot, "build.gradle.kts");
+  } else if (exists(absDir, "build.gradle") || exists(absDir, "build.gradle.kts")) {
+    const isKts = exists(absDir, "build.gradle.kts");
     detected.push({
       language: isKts ? "kotlin" : "java",
-      manifest: isKts ? "build.gradle.kts" : "build.gradle",
-      test_command: "./gradlew test",
-      coverage_command: "./gradlew test jacocoTestReport",
-      coverage_artifact: "build/reports/jacoco/test/jacocoTestReport.xml",
+      manifest: manifestPath(isKts ? "build.gradle.kts" : "build.gradle"),
+      test_command: wrapDirCmd(relDir, "./gradlew test"),
+      coverage_command: wrapDirCmd(relDir, "./gradlew test jacocoTestReport"),
+      coverage_artifact: artifactPath("build/reports/jacoco/test/jacocoTestReport.xml"),
       coverage_format: "jacoco",
     });
   }
 
-  const rootEntries = fs.readdirSync(repoRoot);
-  const csproj = rootEntries.find((e) => e.endsWith(".sln") || e.endsWith(".csproj"));
+  const entries = fs.readdirSync(absDir);
+  const csproj = entries.find((e) => e.endsWith(".sln") || e.endsWith(".csproj"));
   if (csproj) {
     detected.push({
       language: "csharp",
-      manifest: csproj,
-      test_command: "dotnet test",
-      coverage_command: 'dotnet test --collect:"XPlat Code Coverage"',
-      coverage_artifact: "TestResults/**/coverage.cobertura.xml",
+      manifest: manifestPath(csproj),
+      test_command: wrapDirCmd(relDir, "dotnet test"),
+      coverage_command: wrapDirCmd(relDir, 'dotnet test --collect:"XPlat Code Coverage"'),
+      coverage_artifact: artifactPath("TestResults/**/coverage.cobertura.xml"),
       coverage_format: "cobertura",
     });
   }
 
-  if (exists(repoRoot, "CMakeLists.txt")) {
+  if (exists(absDir, "CMakeLists.txt")) {
+    const hasCpp = Boolean(footprint.by_language?.cpp);
+    const hasC = Boolean(footprint.by_language?.c);
     detected.push({
-      language: "cpp",
-      manifest: "CMakeLists.txt",
-      test_command: "ctest --test-dir build --output-on-failure",
-      coverage_command: "lcov --capture --directory build --output-file coverage/lcov.info",
-      coverage_artifact: "coverage/lcov.info",
+      language: hasC && !hasCpp ? "c" : "cpp",
+      manifest: manifestPath("CMakeLists.txt"),
+      test_command: wrapDirCmd(relDir, "ctest --test-dir build --output-on-failure"),
+      coverage_command: wrapDirCmd(relDir, "lcov --capture --directory build --output-file coverage/lcov.info"),
+      coverage_artifact: artifactPath("coverage/lcov.info"),
       coverage_format: "lcov",
     });
   }
 
-  if (exists(repoRoot, "Gemfile")) {
-    const hasSpec = exists(repoRoot, "spec");
+  if (exists(absDir, "Gemfile")) {
+    const hasSpec = exists(absDir, "spec");
     detected.push({
       language: "ruby",
-      manifest: "Gemfile",
-      test_command: hasSpec ? "bundle exec rspec" : "bundle exec rake test",
-      coverage_command: hasSpec ? "COVERAGE=1 bundle exec rspec" : "COVERAGE=1 bundle exec rake test",
-      coverage_artifact: "coverage/lcov.info",
+      manifest: manifestPath("Gemfile"),
+      test_command: wrapDirCmd(relDir, hasSpec ? "bundle exec rspec" : "bundle exec rake test"),
+      coverage_command: wrapDirCmd(relDir, hasSpec ? "COVERAGE=1 bundle exec rspec" : "COVERAGE=1 bundle exec rake test"),
+      coverage_artifact: artifactPath("coverage/lcov.info"),
       coverage_format: "lcov",
     });
   }
 
-  if (exists(repoRoot, "composer.json")) {
+  if (exists(absDir, "composer.json")) {
     detected.push({
       language: "php",
-      manifest: "composer.json",
-      test_command: "vendor/bin/phpunit",
-      coverage_command: "vendor/bin/phpunit --coverage-clover coverage/clover.xml",
-      coverage_artifact: "coverage/clover.xml",
+      manifest: manifestPath("composer.json"),
+      test_command: wrapDirCmd(relDir, "vendor/bin/phpunit"),
+      coverage_command: wrapDirCmd(relDir, "vendor/bin/phpunit --coverage-clover coverage/clover.xml"),
+      coverage_artifact: artifactPath("coverage/clover.xml"),
       coverage_format: "clover",
     });
   }
 
-  if (exists(repoRoot, "Package.swift")) {
+  if (exists(absDir, "Package.swift")) {
     detected.push({
       language: "swift",
-      manifest: "Package.swift",
-      test_command: "swift test",
-      coverage_command: "swift test --enable-code-coverage",
-      coverage_artifact: ".build/debug/codecov/lcov.info",
+      manifest: manifestPath("Package.swift"),
+      test_command: wrapDirCmd(relDir, "swift test"),
+      coverage_command: "",
+      coverage_artifact: "",
       coverage_format: "lcov",
     });
   }
 
-  if (exists(repoRoot, "build.zig")) {
+  if (exists(absDir, "build.zig")) {
     detected.push({
       language: "zig",
-      manifest: "build.zig",
-      test_command: "zig build test",
-      coverage_command: "kcov --include-pattern=src/ coverage zig build test",
-      coverage_artifact: "coverage/lcov.info",
+      manifest: manifestPath("build.zig"),
+      test_command: wrapDirCmd(relDir, "zig build test"),
+      coverage_command: "",
+      coverage_artifact: "",
       coverage_format: "lcov",
     });
   }
@@ -207,9 +243,27 @@ function detectTooling(repoRoot) {
   return detected;
 }
 
+function detectTooling(repoRoot, footprint) {
+  const detected = [...detectToolingInDir(repoRoot, "", footprint)];
+  let topEntries;
+  try {
+    topEntries = fs.readdirSync(repoRoot, { withFileTypes: true });
+  } catch {
+    return detected;
+  }
+  topEntries.sort((a, b) => a.name.localeCompare(b.name));
+  for (const entry of topEntries) {
+    if (!entry.isDirectory() || entry.name.startsWith(".") || SKIP_DIRS.has(entry.name)) continue;
+    const subAbs = path.join(repoRoot, entry.name);
+    const subRel = normalizeRelPath(entry.name);
+    detected.push(...detectToolingInDir(subAbs, subRel, footprint));
+  }
+  return detected;
+}
+
 export function discoverRepo(cfg) {
   const footprint = measureFootprint(cfg, { scanAll: true });
-  const tooling = detectTooling(cfg.repoRoot);
+  const tooling = detectTooling(cfg.repoRoot, footprint);
   const primary = tooling[0] || null;
 
   return {

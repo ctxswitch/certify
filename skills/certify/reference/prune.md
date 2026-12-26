@@ -39,7 +39,7 @@ After **each** batch:
    ```bash
    <skill-dir>/scripts/certify coverage compare .cache/certify/<session>/baseline-coverage.<ext> <current-coverage-artifact> --json
    ```
-3. If `regressed: true` (any file, line, branch, or function dropped), **revert or revise the batch immediately** until every metric and covered location is restored. Never average a drop in one file against a gain elsewhere.
+3. If `regressed: true` (any production file, line, branch, or function dropped), **revert or revise the batch immediately** until every production metric and covered location is restored. Never average a drop in one file against a gain elsewhere. *(Exception: deleting a zero-assertion smoke test or trivial getter that was the sole caller of a line intentionally drops that line—confirm explicitly with the user before proceeding rather than silently dropping coverage.)*
 4. Record the batch in `.cache/certify/<session>/changes.md`.
 
 ## Step 4: Survivor audit, close ledger, and report

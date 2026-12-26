@@ -2,6 +2,18 @@
 
 Load this before evaluating tests (`audit`) and immediately before modifying tests (`prune`, `consolidate`, `tighten`, `isolate`, `harden`, `cover`).
 
+## Paired-Pole Guardrails (Anti-Oscillation)
+
+Every Certify decision sits between two failure modes. Before auditing or editing tests, verify you are not swinging past the sweet spot into the opposite pole:
+
+| Axis | Under-correction (neglect) | Over-correction (dogma) | Sweet-spot criterion |
+|---|---|---|---|
+| `cover` ↔ `prune` | Critical locally owned logic/error paths untested | Coverage-chasing trivial glue or building elaborate fake third-party services | Add tests only for high-value local behavior at honest boundaries; prune zero-value noise without losing local proof |
+| Table-driven ↔ Chained mega-tests | Copy-pasted one-off test functions for repetitive input/role/error variants | Chaining unrelated workflows sequentially so failure #1 hides downstream regressions | One test per coherent contract; idiomatic table-driven / parameterized cases for variants of that contract |
+| Shared harnesses ↔ Opaque test DSLs | Duplicating setup helpers, fake servers, or mock boilerplate across files | Hiding arrange/act/assert intent behind a complex custom test framework | Reuse/extend `existing_scaffolding` for plumbing; keep each test's inputs and expected behavior directly visible |
+| Realistic doubles ↔ Over-mocking | Hitting live external networks/services in unit or CI tests | Mocking away most collaborators until tests only verify synthetic stubs | Run real locally owned code; stub only at true external I/O boundaries with minimal doubles |
+| Cohesion ↔ File-size splitting | Dumping integration-server harnesses inline inside production source files | Splitting cohesive domain test files or clean table-driven tests purely for line count | Organize by domain and unit-vs-integration boundary, never by raw line limits |
+
 ## The Five Diagnostic Tests
 
 Run these concrete questions against every non-trivial test or test group in scope:
@@ -37,18 +49,18 @@ Run these concrete questions against every non-trivial test or test group in sco
 - **Over-mocking the collaborators under test:** Stubbing away most of the surrounding modules or component tree until the test verifies synthetic stubs rather than real integrated behavior.
 - **Implementation surveillance:** Asserting private helper calls, internal call order, exact collaborator call counts, internal struct layout, or static source-file structure (imports, filenames, helper names) instead of externally observable behavior.
 
-### 3. Redundancy, Harness Duplication & Test Cohesion (`redundancy`)
-- **Exact duplicate coverage:** Multiple tests exercising the exact same claim under the same conditions where one survivor's assertions are at least as strong.
-- **Fragmented single-assertion suites:** Multiple test functions independently bootstrapping expensive fixtures (databases, servers, temp workspaces) to verify minor variations of one contract.
+### 3. Redundancy, Harness Duplication & Test Cohesion (`redundancy` → `consolidate`)
+- **Fragmented heavy-fixture suites:** Multiple test functions independently bootstrapping expensive fixtures (databases, servers, temp workspaces) to verify minor variations of one contract.
 - **CI runtime bloat:** Slow test files dominating suite wall-clock time because they repeatedly bootstrap heavy fixtures for narrow checks that belong in one shared-fixture contract suite.
-- **Duplicated harnesses & reinvented scaffolding:** Re-implementing test setup helpers, fakes, mock servers, or module-mock boilerplate across multiple test files—or bypassing shared test scaffolding that already exists in the repo—instead of reusing and extending one shared harness.
+- **Duplicated harnesses & reinvented scaffolding:** Re-implementing test setup helpers, fakes, mock servers, or module-mock boilerplate across multiple test files—or bypassing shared test scaffolding (`existing_scaffolding`) that already exists in the repo—instead of reusing and extending one shared harness.
 - **One-off test functions instead of table-driven tests:** Copy-pasting separate small test functions that repeat the same arrange/act/assert skeleton over different inputs, roles, states, or error cases. **Default to idiomatic table-driven / parameterized tests** (with descriptive case labels in failure output) whenever multiple small checks test variants of the same rule.
 - **Chained multi-contract tests (poor failure localization):** Packing unrelated workflows or independent scenarios sequentially into one test so an early failure aborts and hides downstream regressions. *(Judge by content, not length: a long table-driven test or a single cohesive end-to-end lifecycle test is fine—never split tests or files solely for line count.)*
 - **Heavyweight integration harnesses inline in production files:** Placing integration-style harnesses (mock servers, network listeners, multi-component wiring) inside inline unit-test blocks in production source files rather than in integration test suites. *(Pure unit tests for private logic in inline test blocks are fine regardless of length.)*
 - **Copy-pasted setup boilerplate:** Duplicated multi-step arrangement blocks drifting across test files instead of clean shared builders or parameterized cases.
 
-### 4. Signal & Noise (`signal`)
-- **Pedantic literal permutations:** Testing 15 nearly identical input strings or numbers that hit the exact same rule, branch, risk class, and outcome.
+### 4. Signal & Noise (`signal` → `prune`)
+- **Exact duplicate coverage:** Multiple tests exercising the exact same claim under the same conditions where one surviving test's assertions are at least as strong.
+- **Pedantic literal permutations:** Testing many nearly identical input strings or numbers that hit the exact same rule, branch, risk class, and outcome.
 - **Trivial getters & constructors:** Asserting that a plain struct field or constant equals the literal just assigned to it.
 - **Dependency behavior tests:** Proving that the language stdlib, ORM, serialization library, or web framework obeys its own documented contract with no local configuration, policy, or error mapping at the boundary.
 - **Zero-assertion smoke tests:** Calling a function solely to confirm it does not panic/throw when no crash bug or invariant is actually under test.

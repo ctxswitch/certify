@@ -76,13 +76,13 @@ export function parseLcov(text, repoRoot) {
         cur.lines[ln] = (cur.lines[ln] || 0) + (Number.isFinite(hits) ? hits : 0);
       }
     } else if (line.startsWith("BRF:")) {
-      cur.branches_found = Number(line.slice(4));
+      cur.branches_found = (cur.branches_found || 0) + Number(line.slice(4));
     } else if (line.startsWith("BRH:")) {
-      cur.branches_hit = Number(line.slice(4));
+      cur.branches_hit = (cur.branches_hit || 0) + Number(line.slice(4));
     } else if (line.startsWith("FNF:")) {
-      cur.functions_found = Number(line.slice(4));
+      cur.functions_found = (cur.functions_found || 0) + Number(line.slice(4));
     } else if (line.startsWith("FNH:")) {
-      cur.functions_hit = Number(line.slice(4));
+      cur.functions_hit = (cur.functions_hit || 0) + Number(line.slice(4));
     } else if (line === "end_of_record") {
       finalizeFileEntry(cur);
       curPath = null;
@@ -93,14 +93,31 @@ export function parseLcov(text, repoRoot) {
   return { format: "lcov", files };
 }
 
+function readGoModulePrefix(repoRoot) {
+  if (!repoRoot) return null;
+  const goMod = path.join(repoRoot, "go.mod");
+  if (!fs.existsSync(goMod)) return null;
+  try {
+    const m = fs.readFileSync(goMod, "utf8").match(/^\s*module\s+(\S+)/m);
+    return m ? `${m[1].replace(/\/+$/, "")}/` : null;
+  } catch {
+    return null;
+  }
+}
+
 export function parseGoCover(text, repoRoot) {
   const files = {};
+  const goModPrefix = readGoModulePrefix(repoRoot);
   for (const rawLine of text.split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line || line.startsWith("mode:")) continue;
     const match = line.match(/^(.+):(\d+)\.\d+,(\d+)\.\d+\s+(\d+)\s+(\d+)$/);
     if (!match) continue;
-    const file = relativize(match[1], repoRoot);
+    let rawFile = match[1];
+    if (goModPrefix && rawFile.startsWith(goModPrefix)) {
+      rawFile = rawFile.slice(goModPrefix.length);
+    }
+    const file = relativize(rawFile, repoRoot);
     const startLine = Number(match[2]);
     const endLine = Number(match[3]);
     const count = Number(match[5]);

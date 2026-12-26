@@ -4,8 +4,7 @@ From a **clean, post-cleanup coverage baseline**, add focused contract tests for
 
 **Hard boundaries:**
 - Always run from a fresh baseline separate from `prune` or `consolidate` so coverage gains are measured honestly.
-- **Reuse existing scaffolding & never duplicate harnesses:** Inspect `existing_scaffolding` and `duplicated_harnesses` from `certify footprint` before writing any test helper, fake, or server. Reuse and extend existing shared harnesses rather than duplicating setup or mock boilerplate per file.
-- **Cohesive contracts, table-driven variants & honest boundaries:** Default to idiomatic table-driven / parameterized tests whenever covering multiple input, role, state, or error variants of the same rule instead of copy-pasting one-off test functions. Keep each test focused on one coherent contract so failures localize cleanly (avoid chaining unrelated workflows where an early failure hides downstream regressions), place heavyweight integration harnesses in integration test suites rather than inline inside production source files, and never build elaborate simulations of third-party services just to chase coverage numbers. *(Never split cohesive test files or clean table-driven tests purely for line count.)*
+- Follow the **Paired-Pole Guardrails** in [test-anti-patterns.md](test-anti-patterns.md): inspect and reuse `existing_scaffolding` from `certify footprint` first, default to table-driven / parameterized cases for repetitive variants, keep each test focused on one coherent contract, place heavyweight integration harnesses in integration test suites, never build elaborate fake third-party services just to chase coverage, and never split cohesive files purely for line count.
 - Never write coverage-neutral tests or line-chasing unit tests for trivial forwarding, logging, generated code, or impossible defensive branches.
 - Never mock internals or edit production code when a critical behavior lacks a stable interface—record it as a production design blocker instead.
 
@@ -14,7 +13,7 @@ From a **clean, post-cleanup coverage baseline**, add focused contract tests for
 Read `<skill-dir>/reference/test-anti-patterns.md` and [run-format.md](run-format.md).
 
 1. Require the canonical test suite to pass before adding tests.
-2. Run `<skill-dir>/scripts/certify footprint <target> --json` and inspect `existing_scaffolding` (shared helper crates/modules across the whole repo) and existing tests in the target crate/directory so you reuse existing builders, routers, fake clients, and render wrappers.
+2. Run `<skill-dir>/scripts/certify footprint <target> --json` and inspect `existing_scaffolding` (repo-wide shared test helpers/harnesses) plus existing tests in the target module so you reuse and extend shared harnesses instead of duplicating setup.
 3. Run the canonical `coverage_command` and save the baseline artifact to `.cache/certify/<session>/baseline-coverage.<ext>`.
 4. Inspect uncovered clusters (`<skill-dir>/scripts/certify coverage summary .cache/certify/<session>/baseline-coverage.<ext> --json`) and open `coverage` findings in `.certify/ledger.json`.
 
@@ -43,5 +42,5 @@ Add tests in small behavior-level batches (preferring focused PRs/commits rather
 ## Step 4: Mechanical self-check, close ledger, and report
 
 1. Run `<skill-dir>/scripts/certify diff --json` and confirm **`prod_files_changed` is empty** (zero production code edits mixed into the test pass).
-2. Run `<skill-dir>/scripts/certify footprint --diff --json` and review `sprawl_signals`, `repeated_module_mocks`, and `duplicated_harnesses` as content pointers: resolve any duplicated harness/scaffolding, repetitive one-off tests that belong in a table, chained multi-contract tests hurting failure localization, or heavyweight integration harnesses placed inline inside production source files before finishing.
-3. Confirm new tests are deterministic (no sleeps, wall-clock leaks, or shared global state), close resolved `T<n>` ledger IDs, delete `.cache/certify/<session>/` once checks pass, and report the exact before/after coverage gains per file, reused scaffolding, and behaviors protected.
+2. Review your added tests against the **Paired-Pole Guardrails** in [test-anti-patterns.md](test-anti-patterns.md) (`existing_scaffolding` reused, table-driven variants where repetitive, one coherent contract per test, no elaborate fake third-party services, no inline integration harnesses in production files).
+3. Confirm new tests are deterministic, close resolved `T<n>` ledger IDs, delete `.cache/certify/<session>/` once checks pass, and report the exact before/after coverage gains per file, reused scaffolding, and behaviors protected.

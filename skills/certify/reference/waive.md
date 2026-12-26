@@ -19,7 +19,7 @@ Add a narrow entry to `waivers` in `.certify/config.json`:
 {
   "id": "W1",
   "category": "coverage",
-  "target": "crates/server/src/platform/fallback.rs",
+  "target": "src/platform/fallback.ext",
   "match": "unreachable OS fault path",
   "reason": "Defensive OS-level fault branch intentionally left uncovered.",
   "revisit": "Re-evaluate if platform transport layer is replaced"

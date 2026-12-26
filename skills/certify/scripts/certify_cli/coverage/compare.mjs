@@ -65,9 +65,19 @@ function groupConsecutiveLines(lineNumbers) {
   return ranges;
 }
 
-export function uncoveredClusters(report, { maxFiles = 50 } = {}) {
+export function filterCoverageReport(report, filterFile) {
+  if (!filterFile) return report;
+  const filtered = {};
+  for (const [file, entry] of Object.entries(report.files || {})) {
+    if (filterFile(file)) filtered[file] = entry;
+  }
+  return { ...report, files: filtered };
+}
+
+export function uncoveredClusters(report, { maxFiles = 50, filterFile = null } = {}) {
+  const target = filterCoverageReport(report, filterFile);
   const clusters = [];
-  for (const [file, entry] of Object.entries(report.files || {}).sort()) {
+  for (const [file, entry] of Object.entries(target.files || {}).sort()) {
     const uncovered = Object.entries(entry.lines || {})
       .filter(([, hits]) => hits === 0)
       .map(([ln]) => Number(ln));
@@ -86,17 +96,19 @@ export function uncoveredClusters(report, { maxFiles = 50 } = {}) {
   return clusters.slice(0, maxFiles);
 }
 
-export function compareCoverage(baseline, current) {
+export function compareCoverage(baseline, current, { filterFile = null } = {}) {
+  const base = filterCoverageReport(baseline, filterFile);
+  const curr = filterCoverageReport(current, filterFile);
   const regressions = [];
   const gains = [];
   const allFiles = new Set([
-    ...Object.keys(baseline.files || {}),
-    ...Object.keys(current.files || {}),
+    ...Object.keys(base.files || {}),
+    ...Object.keys(curr.files || {}),
   ]);
 
   for (const file of [...allFiles].sort()) {
-    const b = baseline.files?.[file] || null;
-    const c = current.files?.[file] || null;
+    const b = base.files?.[file] || null;
+    const c = curr.files?.[file] || null;
 
     if (b && !c && (b.lines_hit > 0 || (b.branches_hit || 0) > 0 || (b.functions_hit || 0) > 0)) {
       regressions.push({
@@ -201,7 +213,7 @@ export function compareCoverage(baseline, current) {
     regressed: regressions.length > 0,
     regressions,
     gains,
-    baseline_summary: summarizeCoverage(baseline),
-    current_summary: summarizeCoverage(current),
+    baseline_summary: summarizeCoverage(base),
+    current_summary: summarizeCoverage(curr),
   };
 }

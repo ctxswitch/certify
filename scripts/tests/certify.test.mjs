@@ -8,13 +8,20 @@ import { fileURLToPath } from "node:url";
 
 import { globMatch, loadConfig } from "../../skills/certify/scripts/certify_cli/core/config.mjs";
 import { addFindings, listFindings, loadLedger, openSummary, updateFinding } from "../../skills/certify/scripts/certify_cli/core/ledger.mjs";
-import { ALL_CATEGORIES, computeScore, medianRating } from "../../skills/certify/scripts/certify_cli/core/scoring.mjs";
-import { collectGitDiff, collectTargetFiles, isTestFilePath, isTestHelperPath, walkRepoFiles } from "../../skills/certify/scripts/certify_cli/analysis/files.mjs";
+import { ALL_CATEGORIES, computeScore, medianRating, worstSeverityRating } from "../../skills/certify/scripts/certify_cli/core/scoring.mjs";
+import {
+  collectGitDiff,
+  collectTargetFiles,
+  isTestFilePath,
+  isTestHelperPath,
+  splitInlineTests,
+  walkRepoFiles,
+} from "../../skills/certify/scripts/certify_cli/analysis/files.mjs";
 import { measureFootprint } from "../../skills/certify/scripts/certify_cli/analysis/footprint.mjs";
 import { discoverRepo } from "../../skills/certify/scripts/certify_cli/analysis/discover.mjs";
 import { runDoctor } from "../../skills/certify/scripts/certify_cli/analysis/doctor.mjs";
 import { parseCoverageFile } from "../../skills/certify/scripts/certify_cli/coverage/parsers.mjs";
-import { compareCoverage, uncoveredClusters } from "../../skills/certify/scripts/certify_cli/coverage/compare.mjs";
+import { compareCoverage, filterCoverageReport, uncoveredClusters } from "../../skills/certify/scripts/certify_cli/coverage/compare.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CLI_BIN = path.resolve(__dirname, "../../skills/certify/scripts/certify");
@@ -35,18 +42,14 @@ function writeFile(root, rel, content) {
   return full;
 }
 
-test("measures test footprint, inline tests, and per-file reliability signals across all 13 languages", () => {
+test("measures factual test footprint and inline tests across all 13 languages", () => {
   withTempRepo((dir) => {
     writeFile(
       dir,
       "src/lib.rs",
-      `pub fn add(a: i32, b: i32) -> i32 { a + b }\n#[cfg(test)]\nmod tests {\n  #[test]\n  fn adds() { std::thread::sleep(std::time::Duration::from_millis(5)); }\n  #[tokio::test]\n  async fn async_case() {}\n}\n`,
+      `pub fn add(a: i32, b: i32) -> i32 { a + b }\n#[cfg(test)]\nmod tests {\n  #[test]\n  fn adds() { assert_eq!(add(1, 2), 3); }\n  #[tokio::test]\n  async fn async_case() {}\n}\n`,
     );
-    writeFile(
-      dir,
-      "src/app.test.ts",
-      `test("a", () => { process.env.API_KEY = "x"; const u = "http://localhost:8080/api"; const p = "/tmp/shared.db"; setTimeout(() => {}, 10); });\nit("b", () => { Math.random(); Date.now(); });\n`,
-    );
+    writeFile(dir, "src/app.test.ts", `test("a", () => {});\nit("b", () => {});\n`);
     writeFile(dir, "pkg/math_test.go", `package pkg\nfunc TestAdd(t *testing.T) { t.Run("sub", func(t *testing.T) {}) }\n`);
     writeFile(dir, "tests/test_auth.py", `def test_login():\n  pass\nasync def test_logout():\n  pass\n`);
     writeFile(dir, "src/test/java/AppTest.java", `class AppTest { @Test void one() {} @ParameterizedTest void two() {} }\n`);
@@ -66,47 +69,67 @@ test("measures test footprint, inline tests, and per-file reliability signals ac
     assert.equal(fp.inline_test_file_count, 2);
     assert.equal(fp.test_cases, 18);
     assert.equal(Object.keys(fp.by_language).length, 13);
-    assert.deepEqual(fp.reliability_signals, [
-      {
-        file: "src/app.test.ts",
-        env_mutations: 1,
-        fixed_temp_paths: 1,
-        hardcoded_ports: 1,
-        unseeded_random: 1,
-        sleep_calls: 1,
-        wall_clock_calls: 1,
-      },
-      {
-        file: "src/lib.rs",
-        env_mutations: 0,
-        fixed_temp_paths: 0,
-        hardcoded_ports: 0,
-        unseeded_random: 0,
-        sleep_calls: 1,
-        wall_clock_calls: 0,
-      },
-    ]);
+    assert.equal("reliability_signals" in fp, false);
+    assert.equal("sprawl_signals" in fp, false);
   });
 });
 
-test("avoids false positives on production *it.* files, integrations/, Rust #[cfg(test)] imports, and regex.test()", () => {
+test("avoids false positives on production filenames, generic dirs, Rust #[cfg(not(test))], and regex.test()", () => {
   withTempRepo((dir) => {
     assert.equal(isTestFilePath("src/Audit.java"), false);
+    assert.equal(isTestFilePath("src/Latest.java"), false);
     assert.equal(isTestFilePath("src/Limit.cs"), false);
+    assert.equal(isTestFilePath("src/Fastest.cs"), false);
     assert.equal(isTestFilePath("src/Init.swift"), false);
+    assert.equal(isTestFilePath("src/Contest.swift"), false);
+    assert.equal(isTestFilePath("src/Protest.php"), false);
     assert.equal(isTestFilePath("src/integrations/stripe.ts"), false);
+    assert.equal(isTestFilePath("src/integration/stripe.ts"), false);
+    assert.equal(isTestFilePath("src/spec/parser.ts"), false);
     assert.equal(isTestFilePath("src/OrderIT.java"), true);
+    assert.equal(isTestFilePath("src/OrderTest.java"), true);
+    assert.equal(isTestFilePath("spec/user_spec.rb"), true);
 
+    // Honors configured suites[].test_paths and source_paths first
     writeFile(
       dir,
-      "src/parser.rs",
-      `#[cfg(test)]\nuse crate::mock;\npub fn parse(s: &str) -> bool { !s.is_empty() }\n#[cfg(test)]\nmod tests {\n  #[test]\n  fn ok() {}\n}\n`,
+      ".certify/config.json",
+      JSON.stringify({
+        schema: 1,
+        suites: [{ name: "custom", language: "typescript", source_paths: ["src/**"], test_paths: ["qa/**"] }],
+      }),
     );
+    const customCfg = loadConfig(dir);
+    assert.equal(isTestFilePath("qa/checkout_flow.ts", customCfg), true);
+    assert.equal(isTestFilePath("src/Latest.java", customCfg), false);
+
+    // Rust #[cfg(not(test))], raw strings, and nested block comments do not trigger false inline test splits
+    const rustSrc = [
+      `#[cfg(not(test))]`,
+      `pub fn prod_only() -> &'static str { r#"#[cfg(test)] mod fake {}"# }`,
+      `/* outer /* #[cfg(test)] mod nested {} */ */`,
+      `#[cfg(test)]`,
+      `use crate::mock;`,
+      `pub fn parse(s: &str) -> bool { !s.is_empty() }`,
+      `#[cfg(test)]`,
+      `mod tests {`,
+      `  #[test]`,
+      `  fn ok() {}`,
+      `}`,
+      ``,
+    ].join("\n");
+    const split = splitInlineTests(rustSrc, "rust");
+    assert.match(split.prodText, /pub fn prod_only/);
+    assert.match(split.prodText, /pub fn parse/);
+    assert.doesNotMatch(split.testText, /prod_only/);
+    assert.match(split.testText, /fn ok/);
+
+    writeFile(dir, "src/parser.rs", rustSrc);
     writeFile(dir, "src/re.test.ts", `const r = /abc/;\ntest("matches", () => { r.test("abc"); });\n`);
     const cfg = loadConfig(dir);
     const fp = measureFootprint(cfg, { scanAll: true });
 
-    assert.equal(fp.inline_test_files[0].prod_loc, 3);
+    assert.equal(fp.inline_test_files[0].test_cases, 1);
     assert.equal(fp.test_files[0].test_cases, 1);
 
     const dotScope = collectTargetFiles(cfg, { targets: ["."] });
@@ -116,7 +139,7 @@ test("avoids false positives on production *it.* files, integrations/, Rust #[cf
   });
 });
 
-test("discovers manifests and suggested test/coverage commands across ecosystems", () => {
+test("discovers manifests, monorepo subdirs, package runners, and suggested commands across ecosystems", () => {
   withTempRepo((dir) => {
     writeFile(dir, "Cargo.toml", `[package]\nname = "demo"\n`);
     writeFile(dir, "go.mod", `module example.com/demo\n`);
@@ -129,8 +152,33 @@ test("discovers manifests and suggested test/coverage commands across ecosystems
       res.detected_tooling.map((t) => t.language),
       ["rust", "go", "python", "zig"],
     );
-    assert.equal(res.suggested_defaults.test_command, "cargo test --workspace");
-    assert.match(res.suggested_defaults.coverage_command, /cargo llvm-cov/);
+    assert.equal(res.suggested_defaults.test_command, "cargo test");
+    assert.match(res.suggested_defaults.coverage_command, /cargo llvm-cov --lcov/);
+    assert.equal(res.detected_tooling.find((t) => t.language === "zig").coverage_command, "");
+  });
+
+  // Workspace Cargo.toml + monorepo subdir with bun.lock
+  withTempRepo((dir) => {
+    writeFile(dir, "Cargo.toml", `[workspace]\nmembers = ["crates/a"]\n`);
+    writeFile(dir, "ui/package.json", JSON.stringify({ scripts: { test: "vitest run" }, devDependencies: { typescript: "5", vitest: "2" } }));
+    writeFile(dir, "ui/bun.lock", "");
+
+    const res = discoverRepo(loadConfig(dir));
+    const rust = res.detected_tooling.find((t) => t.language === "rust");
+    const ui = res.detected_tooling.find((t) => t.manifest === "ui/package.json");
+    assert.equal(rust.test_command, "cargo test --workspace");
+    assert.match(rust.coverage_command, /--workspace/);
+    assert.equal(ui.language, "typescript");
+    assert.equal(ui.test_command, "cd ui && bun run test");
+    assert.equal(ui.coverage_artifact, "ui/coverage/lcov.info");
+  });
+
+  // Pure C CMake repo vs C++ repo
+  withTempRepo((dir) => {
+    writeFile(dir, "CMakeLists.txt", "project(demo C)\n");
+    writeFile(dir, "src/main.c", "int main(void) { return 0; }\n");
+    const res = discoverRepo(loadConfig(dir));
+    assert.equal(res.detected_tooling[0].language, "c");
   });
 
   withTempRepo((dir) => {
@@ -196,11 +244,44 @@ test("parses LCOV, Go coverprofile, Cobertura, Istanbul-final, and LLVM-cov JSON
     assert.equal(clusters[0].file, "src/util.js");
     assert.deepEqual(clusters[0].uncovered_ranges, ["2-3"]);
 
-    const goCov = writeFile(dir, "cover.out", "mode: count\nexample/a.go:10.1,12.2 2 1\nexample/a.go:14.1,15.2 1 0\n");
-    const parsedGo = parseCoverageFile(goCov);
+    // Duplicate SF: records in LCOV accumulate BRF/BRH/FNF/FNH rather than overwriting
+    const dupLcov = writeFile(
+      dir,
+      "dup.lcov",
+      [
+        "SF:src/multi.js",
+        "DA:1,1",
+        "BRF:2",
+        "BRH:1",
+        "FNF:1",
+        "FNH:1",
+        "end_of_record",
+        "SF:src/multi.js",
+        "DA:2,1",
+        "BRF:2",
+        "BRH:2",
+        "FNF:1",
+        "FNH:0",
+        "end_of_record",
+      ].join("\n"),
+    );
+    const parsedDup = parseCoverageFile(dupLcov, { repoRoot: dir });
+    assert.equal(parsedDup.files["src/multi.js"].branches_found, 4);
+    assert.equal(parsedDup.files["src/multi.js"].branches_hit, 3);
+    assert.equal(parsedDup.files["src/multi.js"].functions_found, 2);
+    assert.equal(parsedDup.files["src/multi.js"].functions_hit, 1);
+
+    // Go coverprofile strips go.mod module prefix when repoRoot has go.mod
+    writeFile(dir, "go.mod", "module github.com/acme/demo\n");
+    const goCov = writeFile(
+      dir,
+      "cover.out",
+      "mode: count\ngithub.com/acme/demo/pkg/a.go:10.1,12.2 2 1\ngithub.com/acme/demo/pkg/a.go:14.1,15.2 1 0\n",
+    );
+    const parsedGo = parseCoverageFile(goCov, { repoRoot: dir });
     assert.equal(parsedGo.format, "gocover");
-    assert.equal(parsedGo.files["example/a.go"].lines_hit, 3);
-    assert.equal(parsedGo.files["example/a.go"].lines_found, 5);
+    assert.equal(parsedGo.files["pkg/a.go"].lines_hit, 3);
+    assert.equal(parsedGo.files["pkg/a.go"].lines_found, 5);
 
     const xmlCov = writeFile(
       dir,
@@ -296,15 +377,21 @@ test("parses JaCoCo, Clover, and Cobertura-with-methods XML accurately and rejec
   });
 });
 
-test("computes 1-4 median ratings conservatively across all 5 categories", () => {
+test("computes 1-4 monotonic worst-severity ratings across all 5 categories", () => {
   assert.deepEqual(ALL_CATEGORIES, ["coverage", "assertions", "redundancy", "signal", "reliability"]);
-  assert.equal(medianRating([]), 4);
-  assert.equal(medianRating(["P0", "P1"]), 1);
-  assert.equal(medianRating(["P1", "P2"]), 2);
-  assert.equal(medianRating(["P2", "P3"]), 3);
+  assert.equal(worstSeverityRating([]), 4);
+  assert.equal(medianRating, worstSeverityRating);
+  assert.equal(worstSeverityRating(["P0", "P1"]), 1);
+  assert.equal(worstSeverityRating(["P0", "P3", "P3"]), 1);
+  assert.equal(worstSeverityRating(["P0", "P2", "P2"]), 1);
+  assert.equal(worstSeverityRating(["P1", "P2"]), 2);
+  assert.equal(worstSeverityRating(["P2", "P3", "P3"]), 3);
+  assert.equal(worstSeverityRating(["P3", "P3"]), 4);
 
   const score = computeScore([
     { category: "coverage", severity: "P0", status: "open" },
+    { category: "coverage", severity: "P3", status: "open" },
+    { category: "coverage", severity: "P3", status: "open" },
     { category: "coupling", severity: "P1", status: "open" },
     { category: "signal", severity: "P2", status: "fixed" },
   ]);
@@ -546,6 +633,25 @@ test("detects file_missing, newly covered files, and function/branch gains and r
   );
   assert.equal(funcGain.regressed, false);
   assert.equal(funcGain.gains.some((g) => g.metric === "functions" && g.current === 2), true);
+
+  // filterFile excludes test files and test helpers so pruning an instrumented helper never triggers file_missing
+  const withHelper = {
+    format: "lcov",
+    files: {
+      "src/app.js": { lines: { 1: 1 }, lines_found: 1, lines_hit: 1, branches_found: null, branches_hit: null, functions_found: null, functions_hit: null },
+      "tests/helpers.js": { lines: { 1: 1, 2: 0 }, lines_found: 2, lines_hit: 1, branches_found: null, branches_hit: null, functions_found: null, functions_hit: null },
+    },
+  };
+  const afterPrune = {
+    format: "lcov",
+    files: {
+      "src/app.js": { lines: { 1: 1 }, lines_found: 1, lines_hit: 1, branches_found: null, branches_hit: null, functions_found: null, functions_hit: null },
+    },
+  };
+  const prodOnlyFilter = (f) => !isTestFilePath(f) && !isTestHelperPath(f);
+  const filteredDiff = compareCoverage(withHelper, afterPrune, { filterFile: prodOnlyFilter });
+  assert.equal(filteredDiff.regressed, false);
+  assert.equal(Object.keys(filterCoverageReport(withHelper, prodOnlyFilter).files).length, 1);
 });
 
 test("reports all runDoctor diagnostics and treats P3-only advisories as healthy", () => {
@@ -753,6 +859,7 @@ test("detects Node package.json precedence, secondary ecosystem manifests, and e
     assert.equal(byLang.ruby.test_command, "bundle exec rspec");
     assert.equal(byLang.php.coverage_format, "clover");
     assert.equal(byLang.swift.test_command, "swift test");
+    assert.equal(byLang.swift.coverage_command, "");
   });
 
   withTempRepo((dir) => {
@@ -833,96 +940,34 @@ test("evaluates non-stale ledger findings, openSummary counts, filters, unknown 
   });
 });
 
-test("classifies shared test scaffolding, detects test sprawl/mega-tests/repeated mocks, and splits diff files by prod vs test", () => {
+test("inventories repo-wide test scaffolding and classifies git diffs including inline Rust/Zig tests", () => {
   withTempRepo((dir) => {
     assert.equal(isTestHelperPath("crates/test_utils/src/kube.rs"), true);
     assert.equal(isTestHelperPath("crates/server/tests/server/common/mod.rs"), true);
     assert.equal(isTestHelperPath("ui/src/test/helpers.tsx"), true);
+    assert.equal(isTestHelperPath("src/test/java/AuthTestBase.java"), true);
+    assert.equal(isTestHelperPath("spec/spec_helper.rb"), true);
     assert.equal(isTestHelperPath("src/app.ts"), false);
 
     writeFile(dir, "crates/test_utils/src/kube.rs", "pub fn validating_client() {}\n");
-    writeFile(dir, "crates/server/tests/server/common/mod.rs", "pub async fn setup() {}\npub async fn exchange_token() {}\n");
+    writeFile(dir, "crates/server/tests/server/common/mod.rs", "pub async fn setup() {}\n");
     writeFile(dir, "ui/src/test/helpers.tsx", "export function makeAuthState() { return {}; }\n");
-
-    // Test file re-implementing setup() and exchange_token() that already exist in common/mod.rs + 4 one-off repetitive tests
+    writeFile(dir, "ui/src/features/A.test.tsx", 'it("renders", () => { expect(1).toBe(1); });\n');
     writeFile(
       dir,
-      "crates/server/tests/server/dup_harness.rs",
-      [
-        "struct MockControlPlane;",
-        "async fn setup() {}",
-        "async fn exchange_token() {}",
-        "#[test] fn rejects_empty_name() { assert!(true); }",
-        "#[test] fn rejects_slash_name() { assert!(true); }",
-        "#[test] fn rejects_long_name() { assert!(true); }",
-        "#[test] fn rejects_upper_name() { assert!(true); }",
-      ].join("\n"),
+      "crates/server/src/inline_only.rs",
+      `pub fn add(a: i32, b: i32) -> i32 { a + b }\n#[cfg(test)]\nmod tests {\n  #[test]\n  fn ok() { assert_eq!(super::add(1, 2), 3); }\n}\n`,
     );
     writeFile(
       dir,
-      "crates/agent/tests/other_harness.rs",
-      "struct MockControlPlane;\n#[test] fn ok() { assert!(true); }\n",
+      "crates/server/src/prod_edit.rs",
+      `#[cfg(not(test))]\npub fn live() -> i32 { 1 }\n#[cfg(test)]\nmod tests {\n  #[test]\n  fn ok() {}\n}\n`,
     );
-
-    // Inline #[cfg(test)] integration bloat with TcpListener/axum inside src/
     writeFile(
       dir,
-      "crates/server/src/driver.rs",
-      [
-        "pub fn send() -> bool { true }",
-        "#[cfg(test)]",
-        "mod tests {",
-        "  #[tokio::test]",
-        "  async fn inline_server_test() {",
-        '    let _ = TcpListener::bind("127.0.0.1:0");',
-        "    let _ = axum::serve(l, app);",
-        "  }",
-        "}",
-      ].join("\n"),
+      "src/math.zig",
+      `pub fn mul(a: i32, b: i32) i32 { return a * b; }\ntest "mul" {\n  _ = mul(2, 3);\n}\n`,
     );
-
-    // Pure 180-line inline #[cfg(test)] unit tests in src/ (no mock servers) must NOT trigger inline_integration_server
-    const pureUnitLines = Array.from({ length: 170 }, (_, i) => `  #[test] fn case_${i}() { assert_eq!(${i}, ${i}); }`).join("\n");
-    writeFile(
-      dir,
-      "crates/server/src/pure_math.rs",
-      `pub fn id(x: i32) -> i32 { x }\n#[cfg(test)]\nmod tests {\n${pureUnitLines}\n}\n`,
-    );
-
-    // Cohesive 550-line test file with distinct normal-sized tests must NOT be flagged purely on file size
-    const cleanFileBody = Array.from(
-      { length: 20 },
-      (_, i) =>
-        `#[test]\nfn scenario_${i}_verifies_distinct_contract() {\n${Array.from({ length: 26 }, (__, j) => `  let v_${j} = ${i + j};`).join("\n")}\n  assert_eq!(v_25, ${i + 25});\n}`,
-    ).join("\n\n");
-    writeFile(dir, "crates/cache/tests/clean_large.rs", `${cleanFileBody}\n`);
-
-    // Rust test file with a 130-line test and an inline mock server
-    const megaRustBody = Array.from({ length: 125 }, (_, i) => `  let v${i} = ${i};`).join("\n");
-    writeFile(
-      dir,
-      "crates/cache/tests/store_contract.rs",
-      `#[tokio::test]\nasync fn giant_cloud_mock_test() {\n  let _ = TcpListener::bind("127.0.0.1:0");\n${megaRustBody}\n}\n`,
-    );
-
-    // Three UI test files repeating vi.mock("@/api/clients") + one with 4 mocks
-    for (const name of ["A", "B", "C"]) {
-      const extraMocks =
-        name === "A"
-          ? 'vi.mock("@/a", () => ({}));\nvi.mock("@/b", () => ({}));\nvi.mock("@/c", () => ({}));\n'
-          : "";
-      writeFile(
-        dir,
-        `ui/src/features/${name}.test.tsx`,
-        `vi.mock("@/api/clients", () => ({}));\n${extraMocks}it("renders ${name}", () => {\n  expect(1).toBe(1);\n});\n`,
-      );
-    }
-
-    // Go and Python mega-tests
-    const goLines = Array.from({ length: 125 }, (_, i) => `  _ = ${i}`).join("\n");
-    writeFile(dir, "pkg/big_test.go", `package pkg\nfunc TestHuge(t *testing.T) {\n${goLines}\n}\n`);
-    const pyLines = Array.from({ length: 125 }, (_, i) => `    x = ${i}`).join("\n");
-    writeFile(dir, "tests/test_big.py", `def test_huge():\n${pyLines}\n`);
 
     const cfg = loadConfig(dir);
     const fp = measureFootprint(cfg, { scanAll: true });
@@ -937,81 +982,51 @@ test("classifies shared test scaffolding, detects test sprawl/mega-tests/repeate
       ],
     );
     assert.equal(fp.test_helper_file_count, 3);
+    assert.equal(fp.inline_test_file_count, 3);
     assert.equal(fp.prod_file_count, 0);
 
     // Scoped footprint still returns repo-wide existing_scaffolding
     const scoped = measureFootprint(cfg, { targets: ["ui/src/features/A.test.tsx"] });
     assert.equal(scoped.existing_scaffolding.length, 3);
 
-    // Content-based signals: cohesive large file & pure inline unit tests are NOT flagged on LOC alone
-    const byFile = new Map(fp.sprawl_signals.map((s) => [s.file, s]));
-    assert.equal(byFile.has("crates/cache/tests/clean_large.rs"), false);
-    assert.equal(byFile.get("crates/server/src/pure_math.rs")?.inline_integration_harness, undefined);
-
-    const storeSig = byFile.get("crates/cache/tests/store_contract.rs");
-    assert.equal("oversized_test_file" in storeSig, false);
-    assert.equal(storeSig.long_tests[0].name, "giant_cloud_mock_test");
-    assert.equal(storeSig.inline_mock_servers, 1);
-
-    const driverSig = byFile.get("crates/server/src/driver.rs");
-    assert.equal(driverSig.inline_integration_harness, true);
-    assert.equal(driverSig.inline_mock_servers, 2);
-
-    const uiASig = byFile.get("ui/src/features/A.test.tsx");
-    assert.equal(uiASig.module_mocks, 4);
-
-    assert.equal(byFile.get("pkg/big_test.go").long_tests[0].name, "TestHuge");
-    assert.equal(byFile.get("tests/test_big.py").long_tests[0].name, "test_huge");
-    assert.deepEqual(byFile.get("crates/server/tests/server/dup_harness.rs").table_driven_candidates, [
-      { prefix: "rejects", count: 4 },
-    ]);
-
-    const dupHarnessBySym = new Map(fp.duplicated_harnesses.map((d) => [d.symbol, d.files]));
-    assert.deepEqual(dupHarnessBySym.get("setup"), [
-      "crates/server/tests/server/common/mod.rs",
-      "crates/server/tests/server/dup_harness.rs",
-    ]);
-    assert.deepEqual(dupHarnessBySym.get("exchange_token"), [
-      "crates/server/tests/server/common/mod.rs",
-      "crates/server/tests/server/dup_harness.rs",
-    ]);
-    assert.deepEqual(dupHarnessBySym.get("MockControlPlane"), [
-      "crates/agent/tests/other_harness.rs",
-      "crates/server/tests/server/dup_harness.rs",
-    ]);
-
-    // Scoped footprint also catches re-implementing a helper already in repo scaffolding
-    const scopedDup = measureFootprint(cfg, { targets: ["crates/server/tests/server/dup_harness.rs"] });
-    assert.equal(
-      scopedDup.duplicated_harnesses.some((d) => d.symbol === "exchange_token"),
-      true,
-    );
-
-    assert.deepEqual(fp.repeated_module_mocks, [
-      {
-        target: "@/api/clients",
-        count: 3,
-        files: [
-          "ui/src/features/A.test.tsx",
-          "ui/src/features/B.test.tsx",
-          "ui/src/features/C.test.tsx",
-        ],
-      },
-    ]);
-
-    // collectGitDiff reports prod_files_changed vs test_files_changed vs test_helper_files_changed
+    // collectGitDiff classifies inline-test-only edits in Rust/Zig as test_files_changed, not prod_files_changed
     execFileSync("git", ["init", "-b", "main"], { cwd: dir, stdio: "ignore" });
     execFileSync("git", ["config", "user.email", "t@example.com"], { cwd: dir, stdio: "ignore" });
     execFileSync("git", ["config", "user.name", "Test"], { cwd: dir, stdio: "ignore" });
     execFileSync("git", ["add", "."], { cwd: dir, stdio: "ignore" });
     execFileSync("git", ["commit", "-m", "init"], { cwd: dir, stdio: "ignore" });
+
+    // Edit ONLY inline #[cfg(test)] block in Rust + inline test block in Zig
+    writeFile(
+      dir,
+      "crates/server/src/inline_only.rs",
+      `pub fn add(a: i32, b: i32) -> i32 { a + b }\n#[cfg(test)]\nmod tests {\n  #[test]\n  fn ok() { assert_eq!(super::add(1, 2), 3); }\n  #[test]\n  fn zero() { assert_eq!(super::add(0, 0), 0); }\n}\n`,
+    );
+    writeFile(
+      dir,
+      "src/math.zig",
+      `pub fn mul(a: i32, b: i32) i32 { return a * b; }\ntest "mul" {\n  _ = mul(2, 3);\n  _ = mul(0, 5);\n}\n`,
+    );
+    // Edit production code inside #[cfg(not(test))] + add new prod/test/helper files
+    writeFile(
+      dir,
+      "crates/server/src/prod_edit.rs",
+      `#[cfg(not(test))]\npub fn live() -> i32 { 2 }\n#[cfg(test)]\nmod tests {\n  #[test]\n  fn ok() {}\n}\n`,
+    );
     writeFile(dir, "crates/server/src/prod_only.rs", "pub fn live() {}\n");
     writeFile(dir, "crates/server/tests/new_test.rs", "#[test] fn ok() {}\n");
     writeFile(dir, "crates/test_utils/src/new_helper.rs", "pub fn h() {}\n");
 
     const diff = collectGitDiff(loadConfig(dir), "main");
-    assert.deepEqual(diff.prod_files_changed, ["crates/server/src/prod_only.rs"]);
-    assert.deepEqual(diff.test_files_changed, ["crates/server/tests/new_test.rs"]);
+    assert.deepEqual(diff.prod_files_changed, [
+      "crates/server/src/prod_edit.rs",
+      "crates/server/src/prod_only.rs",
+    ]);
+    assert.deepEqual(diff.test_files_changed, [
+      "crates/server/src/inline_only.rs",
+      "crates/server/tests/new_test.rs",
+      "src/math.zig",
+    ]);
     assert.deepEqual(diff.test_helper_files_changed, ["crates/test_utils/src/new_helper.rs"]);
   });
 });

@@ -33,7 +33,7 @@ Apply assertion upgrades batch by batch:
    ```bash
    <skill-dir>/scripts/certify coverage compare .cache/certify/<session>/baseline-coverage.<ext> <current-coverage-artifact> --json
    ```
-   Confirm `regressed: false` (coverage must hold or rise as real execution replaces mocks).
+   Confirm `regressed: false` on the target behavior's production paths (if removing a tautological mock or private-helper test drops coverage only on a dead mock-only branch, explain the exact line explicitly to the user rather than restoring the bad mock).
 
 ## Step 4: Close ledger and report
 

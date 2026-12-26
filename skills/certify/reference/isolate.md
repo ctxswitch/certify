@@ -13,8 +13,8 @@ Eliminate state, environment, and execution-order contamination so every test is
 Read `<skill-dir>/reference/test-anti-patterns.md`.
 
 1. Reproduce empirically first: run target tests **individually** (single-test filter), in **shuffled/reversed order**, and under **parallel execution** to confirm order dependence or cross-test contamination.
-2. Review open `reliability` ledger findings and static isolation hints (`env_mutations`, `fixed_temp_paths`, `hardcoded_ports`) from `<skill-dir>/scripts/certify footprint <target> --json` (static hints are only a starting pointer, never the full picture).
-3. If `coverage_command` is configured, capture the baseline artifact to `.cache/certify/<session>/baseline-coverage.<ext>`.
+2. Review open `reliability` ledger findings and inspect test setup/teardown for shared globals, uncleaned environment/filesystem mutations, fixed ports, or external host coupling.
+3. If `coverage_command` is configured and the baseline suite is deterministic enough to run green, capture the baseline artifact to `.cache/certify/<session>/baseline-coverage.<ext>`.
 
 ## Step 2: Fix root causes of contamination
 

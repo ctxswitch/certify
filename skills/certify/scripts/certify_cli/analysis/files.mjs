@@ -69,31 +69,28 @@ export function isSupportedFile(relPath) {
   return languageForFile(relPath) !== null;
 }
 
-export function isTestFilePath(relPath) {
+export function isTestFilePath(relPath, cfg = null) {
   const norm = normalizeRelPath(relPath);
+  if (cfg && Array.isArray(cfg.suites) && cfg.suites.length > 0) {
+    if (cfg.suites.some((s) => (s.test_paths || []).some((pat) => globMatch(norm, pat)))) {
+      return true;
+    }
+  }
+
   const rawBase = path.posix.basename(norm);
   const lower = norm.toLowerCase();
   const base = rawBase.toLowerCase();
   const parts = lower.split("/");
+  const lang = languageForFile(norm);
 
-  if (
-    parts.some((seg) =>
-      [
-        "test",
-        "tests",
-        "__tests__",
-        "spec",
-        "specs",
-        "e2e",
-        "integration",
-      ].includes(seg),
-    )
-  ) {
+  if (parts.some((seg) => ["test", "tests", "__tests__", "e2e"].includes(seg))) {
+    return true;
+  }
+  if (lang === "ruby" && parts.some((seg) => seg === "spec" || seg === "specs")) {
     return true;
   }
 
   if (parts.some((seg) => seg.endsWith(".tests") || seg.endsWith(".test") || seg.endsWith("tests"))) {
-    const lang = languageForFile(norm);
     if (lang === "csharp" || lang === "swift" || lang === "java" || lang === "kotlin") return true;
   }
 
@@ -101,7 +98,7 @@ export function isTestFilePath(relPath) {
     /\.(test|spec|e2e)\.[a-z0-9]+$/i.test(base) ||
     /^(test_|spec_).+\.[a-z0-9]+$/i.test(base) ||
     /_(test|spec)\.[a-z0-9]+$/i.test(base) ||
-    /(tests?|specs?)\.(java|kt|kts|cs|php|swift)$/i.test(base) ||
+    /(?:Tests?|Specs?)\.(java|kt|kts|cs|php|swift)$/.test(rawBase) ||
     /[A-Za-z0-9_]IT\.(java|kt|kts)$/.test(rawBase)
   ) {
     return true;
@@ -125,10 +122,12 @@ const HELPER_DIR_SEGMENTS = new Set([
 ]);
 
 const HELPER_BASENAME_RE =
-  /^(?:helpers?|test_helpers?|testhelpers?|setup|conftest|harness|mock_?server|fake_[a-z0-9_]+|mod|lib)\.[a-z0-9]+$/i;
+  /^(?:helpers?|test_helpers?|testhelpers?|spec_helper|rails_helper|setup|conftest|harness|mock_?server|fake_[a-z0-9_]+|mod|lib)\.[a-z0-9]+$/i;
+const HELPER_SUFFIX_RE = /(?:TestBase|TestSupport|TestCase|TestFixture|Fixture)\.(?:java|kt|kts|cs|php|swift)$/;
 
-export function isTestHelperPath(relPath) {
+export function isTestHelperPath(relPath, cfg = null) {
   const norm = normalizeRelPath(relPath);
+  const rawBase = path.posix.basename(norm);
   const lower = norm.toLowerCase();
   const parts = lower.split("/");
   const base = parts[parts.length - 1] || "";
@@ -137,7 +136,11 @@ export function isTestHelperPath(relPath) {
     return true;
   }
 
-  if (isTestFilePath(norm)) {
+  if (HELPER_SUFFIX_RE.test(rawBase)) {
+    return true;
+  }
+
+  if (isTestFilePath(norm, cfg)) {
     if (parts.includes("common") || parts.includes("support") || parts.includes("shared")) {
       return true;
     }
@@ -147,6 +150,131 @@ export function isTestHelperPath(relPath) {
   }
 
   return false;
+}
+
+function stripRustCommentsAndStrings(text) {
+  const out = [];
+  const len = text.length;
+  let i = 0;
+  while (i < len) {
+    const ch = text[i];
+    const next = text[i + 1];
+    if (ch === "/" && next === "/") {
+      while (i < len && text[i] !== "\n") i += 1;
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      let depth = 1;
+      i += 2;
+      while (i < len && depth > 0) {
+        if (text[i] === "/" && text[i + 1] === "*") { depth += 1; i += 2; }
+        else if (text[i] === "*" && text[i + 1] === "/") { depth -= 1; i += 2; }
+        else { if (text[i] === "\n") out.push("\n"); i += 1; }
+      }
+      continue;
+    }
+    if ((ch === "r" || (ch === "b" && next === "r")) && (text[i + (ch === "b" ? 2 : 1)] === "#" || text[i + (ch === "b" ? 2 : 1)] === '"')) {
+      const start = i;
+      let j = ch === "b" ? i + 2 : i + 1;
+      let hashes = 0;
+      while (j < len && text[j] === "#") { hashes += 1; j += 1; }
+      if (j < len && text[j] === '"') {
+        const closing = `"${"#".repeat(hashes)}`;
+        const endIdx = text.indexOf(closing, j + 1);
+        const stop = endIdx === -1 ? len : endIdx + closing.length;
+        for (let k = start; k < stop; k += 1) if (text[k] === "\n") out.push("\n");
+        out.push(" ");
+        i = stop;
+        continue;
+      }
+    }
+    if (ch === '"' || (ch === "b" && next === '"')) {
+      if (ch === "b") i += 1;
+      i += 1;
+      while (i < len) {
+        if (text[i] === "\\") { if (text[i + 1] === "\n") out.push("\n"); i += 2; continue; }
+        if (text[i] === "\n") out.push("\n");
+        if (text[i] === '"') { i += 1; break; }
+        i += 1;
+      }
+      out.push(" ");
+      continue;
+    }
+    out.push(ch);
+    i += 1;
+  }
+  return out.join("");
+}
+
+function isRustCfgTestAttr(cleanedLine) {
+  const re = /#\[\s*cfg\s*\(([^)]*)\)\s*\]/g;
+  let m;
+  while ((m = re.exec(cleanedLine)) !== null) {
+    const withoutNot = m[1].replace(/\bnot\s*\([^)]*\)/g, "");
+    if (/\btest\b/.test(withoutNot)) return true;
+  }
+  return false;
+}
+
+export function splitInlineTests(text, language) {
+  const rawLines = text.split(/\r?\n/);
+  const mask = new Array(rawLines.length).fill(false);
+
+  if (language === "rust") {
+    const stripped = stripRustCommentsAndStrings(text).split(/\r?\n/);
+    let pendingCfg = false;
+    let braceDepth = 0;
+    for (let i = 0; i < rawLines.length; i += 1) {
+      const cleaned = stripped[i] || "";
+      const opens = (cleaned.match(/\{/g) || []).length;
+      const closes = (cleaned.match(/\}/g) || []).length;
+      if (braceDepth > 0) {
+        mask[i] = true;
+        braceDepth = Math.max(0, braceDepth + opens - closes);
+        continue;
+      }
+      if (isRustCfgTestAttr(cleaned)) pendingCfg = true;
+      if (pendingCfg) {
+        mask[i] = true;
+        if (opens > 0) {
+          braceDepth = Math.max(0, opens - closes);
+          pendingCfg = false;
+        } else if (cleaned.includes(";") && !cleaned.trimStart().startsWith("#[")) {
+          pendingCfg = false;
+        }
+      }
+    }
+  } else if (language === "zig") {
+    let pending = false;
+    let inBlock = false;
+    let depth = 0;
+    for (let i = 0; i < rawLines.length; i += 1) {
+      const cleaned = rawLines[i].replace(/\/\/.*/g, "").replace(/"(?:\\.|[^"\\])*"/g, '""');
+      if (!inBlock && /^\s*test\b(?:\s+"[^"]*"|\s+[A-Za-z_][A-Za-z0-9_]*)?\s*(?:\{|$)/.test(cleaned)) {
+        pending = true;
+      }
+      if (pending || inBlock) {
+        mask[i] = true;
+        for (const ch of cleaned) {
+          if (ch === "{") { depth += 1; inBlock = true; pending = false; }
+          else if (ch === "}" && inBlock) { depth -= 1; if (depth <= 0) { inBlock = false; depth = 0; } }
+        }
+      }
+    }
+  } else {
+    return { prodText: text, testText: null };
+  }
+
+  const prodLines = [];
+  const testLines = [];
+  for (let i = 0; i < rawLines.length; i += 1) {
+    if (mask[i]) testLines.push(rawLines[i]);
+    else prodLines.push(rawLines[i]);
+  }
+  return {
+    prodText: prodLines.join("\n"),
+    testText: testLines.length > 0 ? testLines.join("\n") : null,
+  };
 }
 
 export function gitChangedFiles(repoRoot, baseBranch) {
@@ -219,9 +347,27 @@ export function collectGitDiff(cfg, baseBranch) {
   const testHelperFilesChanged = [];
   for (const f of changedFiles) {
     if (!isSupportedFile(f)) continue;
-    if (isTestHelperPath(f)) testHelperFilesChanged.push(f);
-    else if (isTestFilePath(f)) testFilesChanged.push(f);
-    else prodFilesChanged.push(f);
+    if (isTestHelperPath(f, cfg)) {
+      testHelperFilesChanged.push(f);
+    } else if (isTestFilePath(f, cfg)) {
+      testFilesChanged.push(f);
+    } else {
+      const lang = languageForFile(f);
+      if (lang === "rust" || lang === "zig") {
+        const baseText = runGitText(cfg.repoRoot, ["show", `${base}:${f}`]);
+        const curAbs = path.join(cfg.repoRoot, f);
+        const curText = fs.existsSync(curAbs) ? fs.readFileSync(curAbs, "utf8") : "";
+        if (baseText && curText) {
+          const baseProd = splitInlineTests(baseText, lang).prodText.trim();
+          const curProd = splitInlineTests(curText, lang).prodText.trim();
+          if (baseProd === curProd) {
+            testFilesChanged.push(f);
+            continue;
+          }
+        }
+      }
+      prodFilesChanged.push(f);
+    }
   }
 
   return {

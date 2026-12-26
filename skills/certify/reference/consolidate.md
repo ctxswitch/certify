@@ -1,6 +1,6 @@
 # Certify Consolidate
 
-Merge valid overlapping test cases and duplicated heavy fixtures/scaffolding (e.g. separate DB spin-ups, duplicated inline HTTP mock servers, repeated `vi.mock` boilerplate, or copy-pasted arrangement blocks) into shared harnesses and clean parameterized contract tests—and break up kitchen-sink mega-tests or inline `#[cfg(test)]` integration bloat in `src/` without hiding distinct failures or dropping coverage.
+Merge overlapping test cases and duplicated heavy fixtures or harnesses (databases, mock servers, shared setup/mock boilerplate) into shared scaffolding and clean parameterized contract tests—and separate chained multi-contract tests or inline integration harnesses placed inside production source files—without hiding distinct failures or dropping coverage.
 
 **Hard boundaries:**
 - Keep every distinct locally owned claim intact; do not silently drop edge cases (delete dead duplicates separately via [prune.md](prune.md)).
@@ -18,10 +18,10 @@ Read `<skill-dir>/reference/test-anti-patterns.md` and [run-format.md](run-forma
 ## Step 2: Plan clean consolidations
 
 For each target group (from ledger `T<n>` IDs or the target scope):
-- Inspect `existing_scaffolding` and `duplicated_harnesses` from `certify footprint` first: migrate duplicated test harnesses, fake clients/servers, or repeated setup/mock boilerplate into the repo's shared test scaffolding rather than keeping duplicate local copies.
+- Inspect `existing_scaffolding` from `certify footprint` first: migrate duplicated test harnesses, fake clients/servers, or repeated setup/mock boilerplate into the repo's shared test scaffolding rather than keeping duplicate local copies.
 - **Default to table-driven / parameterized tests** whenever multiple small one-off test functions exercise input, validation, parser, authorization, or error variants of one shared rule—always including descriptive case labels so failures name the exact broken case.
-- Separate chained multi-contract tests (where unrelated workflows are run sequentially and an early failure masks downstream assertions) into focused per-contract tests sharing one clean harness, and move heavyweight integration harnesses out of inline unit-test blocks in production files into integration test suites. *(Never split cohesive test files or clean table-driven tests solely for line count.)*
-- Consolidate heavy fixtures (Postgres instances, temp repos, mock servers) by sharing read-only setup or isolating per-case state cleanly inside a shared harness—never introduce cross-test state pollution!
+- Separate chained multi-contract tests (where unrelated workflows are run sequentially and an early failure masks downstream assertions) into focused per-contract tests sharing one clean harness, and move heavyweight integration harnesses out of inline unit-test blocks in production files into integration test suites. *(Over-correction guard: never build an opaque custom test DSL that hides test intent, and never split cohesive test files or clean table-driven tests solely for line count.)*
+- Consolidate heavy fixtures by sharing read-only setup or isolating per-case state cleanly inside a shared harness—never introduce cross-test state pollution!
 - Keep tests separate when combining them would mix unrelated contracts, hide which behavior broke, or force convoluted conditional assertions.
 
 ## Step 3: Consolidate in small batches with coverage verification
