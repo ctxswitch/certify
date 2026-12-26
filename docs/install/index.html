@@ -58,6 +58,7 @@
         <a href="../#workflow">Workflow</a>
         <a href="../walkthrough/">Walkthrough</a>
         <a href="#agents">Supported agents</a>
+        <a href="https://ctxswitch.github.io/clarity/" target="_blank" rel="noopener">Clarity ↗</a>
         <a href="https://github.com/ctxswitch/certify" target="_blank" rel="noopener">GitHub</a>
       </div>
     </nav>
@@ -205,7 +206,32 @@
       </div>
     </section>
 
-    <section class="section">
+    <section class="section" id="ci-gate">
+      <div class="container">
+        <div class="install-grid">
+          <div class="install-intro">
+            <h2 class="section-title">Enforce coverage non-regression in CI</h2>
+            <p class="section-sub">
+              Compare your base branch coverage report against each PR. Exits <code>2</code> if any file, line, branch, or function regresses.
+            </p>
+          </div>
+
+          <div class="install-panel">
+            <div class="code-strip">
+              <pre class="code-strip-cmd" id="ci-compare-cmd"><span class="code-strip-prefix">$</span>node .agents/skills/certify/scripts/certify coverage compare baseline.lcov current.lcov</pre>
+              <button class="strip-copy copy-trigger" type="button" data-copy-target="ci-compare-cmd" data-strip-prefix="true" data-default-label="Copy">
+                <span class="copy-label">Copy</span>
+              </button>
+            </div>
+            <p class="install-hint">
+              Works with LCOV, Go <code>coverprofile</code>, Cobertura, JaCoCo, Clover, Istanbul / V8 JSON, and LLVM-cov JSON—zero npm dependencies required.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-tinted">
       <div class="container">
         <div class="section-head">
           <h2 class="section-title">Your first five minutes</h2>

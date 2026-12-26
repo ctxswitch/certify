@@ -50,7 +50,17 @@ Requires Node.js 18+. Zero runtime npm dependencies.
 ## Supported Languages & Coverage Formats
 
 - **13 Languages:** Rust, TypeScript / JS, Go, Python, Java, Kotlin, C#, C, C++, Ruby, PHP, Swift, Zig (including inline Rust `#[cfg(test)]` and Zig `test` blocks).
-- **Coverage Diff Formats:** LCOV (`lcov.info`), Go `coverprofile`, Cobertura / JaCoCo XML, Istanbul / V8 JSON (`coverage-summary.json` & `coverage-final.json`), and LLVM-cov JSON.
+- **Coverage Diff Formats:** LCOV (`lcov.info`), Go `coverprofile`, Cobertura / JaCoCo / Clover XML, Istanbul / V8 JSON (`coverage-summary.json` & `coverage-final.json`), and LLVM-cov JSON.
+
+## CI Coverage Non-Regression Gate
+
+Enforce strict per-file and per-line coverage non-regression in pull requests using the zero-dependency CLI (exits `2` on any file, line, branch, or function drop—never averaging away a loss in one file with a gain elsewhere):
+
+```yaml
+# .github/workflows/certify.yml
+- name: Check coverage non-regression
+  run: node .agents/skills/certify/scripts/certify coverage compare baseline.lcov current.lcov
+```
 
 ## Rating Scale
 

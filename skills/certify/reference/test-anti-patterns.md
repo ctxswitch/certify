@@ -38,6 +38,7 @@ Run these concrete questions against every non-trivial test or test group in sco
 ### 3. Redundancy & Fixture Bloat (`redundancy`)
 - **Exact duplicate coverage:** Multiple tests exercising the exact same claim under the same conditions where one survivor's assertions are at least as strong.
 - **Fragmented single-assertion suites:** Ten separate test functions spinning up ten separate Postgres databases or temp workspaces to verify minor variations of one contract.
+- **CI runtime bloat:** A handful of slow test files dominating suite wall-clock time because they repeatedly bootstrap heavy fixtures (DBs, servers, containers, full builds) for narrow checks that belong in one shared-fixture contract suite.
 - **Copy-pasted setup boilerplate:** Duplicated multi-step arrangement blocks drifting across test files instead of clean shared builders or parameterized cases.
 
 ### 4. Signal & Noise (`signal`)

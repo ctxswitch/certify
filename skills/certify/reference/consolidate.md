@@ -11,7 +11,7 @@ Merge valid overlapping test cases and duplicated heavy fixtures (e.g. separate 
 
 Read `<skill-dir>/reference/test-anti-patterns.md` and [run-format.md](run-format.md).
 
-1. Require the canonical test suite to pass before editing.
+1. Require the canonical test suite to pass before editing, and record the **baseline wall-clock runtime** of the canonical test command (plus target-suite timing when slow fixtures are the focus).
 2. Capture baseline footprint (`<skill-dir>/scripts/certify footprint <target> --json`).
 3. Run the canonical `coverage_command` and save the raw baseline artifact to `.cache/certify/<session>/baseline-coverage.<ext>`.
 
@@ -35,6 +35,6 @@ After **each** batch:
 
 ## Step 4: Verify, close ledger, and report
 
-1. Confirm the diff touches only tests, helpers, and fixtures; re-run `<skill-dir>/scripts/certify footprint <target> --json`.
+1. Confirm the diff touches only tests, helpers, and fixtures; re-run `<skill-dir>/scripts/certify footprint <target> --json` and record the **post-consolidation wall-clock runtime** of the canonical test command.
 2. Close resolved ledger IDs (`certify ledger update <ID> --status fixed`).
-3. Delete `.cache/certify/<session>/` once all closing checks pass and report before/after footprint, runtime context, exact coverage comparison, and consolidated groups.
+3. Delete `.cache/certify/<session>/` once all closing checks pass and report before/after footprint, before/after wall-clock runtime delta, exact coverage comparison, and consolidated groups.

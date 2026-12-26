@@ -26,7 +26,9 @@ For each target finding (`T<n>` ID or flagged test file), read both the test and
 
 Apply assertion upgrades batch by batch:
 1. Run the canonical test suite and confirm every tightened test passes cleanly.
-2. Run a mental (or temporary local) mutation check: verify that breaking the production invariant this test guards would actually fail the upgraded assertion.
+2. Verify assertion strength with a mutation check:
+   - **If a native mutation runner is already installed in the repo** (e.g., `cargo mutants --file <path>`, `npx stryker run --mutate <path>`, `mutmut run --paths-to-mutate <path>`), run it scoped to the target production file to empirically confirm surviving mutants are killed. Do **not** install heavy mutation tools without asking.
+   - Otherwise, perform an explicit mental (or temporary local) mutation check confirming that breaking the production invariant this test guards fails the upgraded assertion.
 3. If a coverage baseline was captured, run:
    ```bash
    <skill-dir>/scripts/certify coverage compare .cache/certify/<session>/baseline-coverage.<ext> <current-coverage-artifact> --json

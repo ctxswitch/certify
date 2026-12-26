@@ -21,12 +21,12 @@ Run simple, unchained commands in the main session:
 ```
 
 For full/scoped audits (not fast diff-only runs), if `.certify/config.json` defines `coverage_command` (or a suite-specific coverage command):
-1. Run the canonical `coverage_command` once in the main session and confirm the suite passes (if already red, report the failing tests clearly and note that a valid coverage baseline cannot be established until green).
+1. Run the canonical `coverage_command` once in the main session, note total wall-clock runtime and the **top 5–10 slowest test files or cases** from runner timing output (if emitted), and confirm the suite passes (if already red, report the failing tests clearly and note that a valid coverage baseline cannot be established until green).
 2. Parse the coverage artifact and write a concise summary + uncovered clusters to `/tmp/certify-audit-coverage.json`:
    ```bash
    <skill-dir>/scripts/certify coverage summary <coverage-artifact> --json
    ```
-3. If no `coverage_command` is configured, proceed using code inspection and note `"Measured coverage: not configured (gap analysis from code inspection only)"` as a limitation.
+3. If no `coverage_command` is configured, run `test_command` (when configured) to confirm green status and capture slow-test timings, proceed using code inspection, and note `"Measured coverage: not configured (gap analysis from code inspection only)"` as a limitation.
 4. For large suites, initialize `.cache/certify/<session>/` per [run-format.md](run-format.md) and copy the raw baseline coverage artifact there so follow-up Act commands can reuse it cleanly.
 
 Delete `/tmp/certify-audit-diff.patch` and `/tmp/certify-audit-coverage.json` after the audit finishes.
@@ -36,17 +36,18 @@ Delete `/tmp/certify-audit-diff.patch` and `/tmp/certify-audit-coverage.json` af
 **Hard invariant:** Delegate code and test inspection to **one fresh read-only sub-agent** (`invoke_subagent`, TypeName `research`). Only fall back inline if no sub-agent tool is exposed, and prefix the report with `⚠️ DEGRADED: inline audit (no sub-agent tool exposed)`.
 
 Instruct the sub-agent to:
-1. **No-shell constraint:** Use **`read_file` ONLY—never run shell commands or test runners**. Pass the exact list of test files, inline-test files, production files (from `footprint`), static reliability hints (starting pointers only), `/tmp/certify-audit-diff.patch` (when auditing a diff/PR), and `/tmp/certify-audit-coverage.json` (when captured) directly in the prompt.
+1. **No-shell constraint:** Use **`read_file` ONLY—never run shell commands or test runners**. Pass the exact list of test files, inline-test files, production files (from `footprint`), static reliability hints (starting pointers only), slow-test timing hotspots (when captured), `/tmp/certify-audit-diff.patch` (when auditing a diff/PR), and `/tmp/certify-audit-coverage.json` (when captured) directly in the prompt.
 2. Read `<skill-dir>/reference/test-anti-patterns.md`, `<skill-dir>/reference/scoring-rubric.md`, and `.certify/config.json` (if present) first.
-3. **Diff Attribution Rule *(when scope is `diff` / `pr`)*:** Rate **only** test defects introduced or worsened by this diff (or critical locally owned production behavior added/modified in this diff that lacks contract test coverage). Do not penalize untouched pre-existing test debt.
-4. Review the scope as a **set of locally owned behavioral claims** (grouped by owned behavior, not just filename):
+3. **Large-Suite Hotspot & Sharding Rule *(when `footprint` scans `> 60` test files or `> 150` production files and scope is not `diff`)*:** Do NOT try to read every file in one sub-agent pass. Either shard parallel read-only sub-agents by suite (1 sub-agent per suite, merging into one unified report) OR focus the single pass on the highest-risk hotspots: suites/files with the largest uncovered line clusters, highest static reliability hint counts, slowest test runtimes, and largest test LOC. Explicitly report which suites were audited in depth and offer targeted follow-ups (`/certify audit <suite>`) for any deferred suites.
+4. **Diff Attribution Rule *(when scope is `diff` / `pr`)*:** Rate **only** test defects introduced or worsened by this diff (or critical locally owned production behavior added/modified in this diff that lacks contract test coverage). Do not penalize untouched pre-existing test debt.
+5. Review the scope as a **set of locally owned behavioral claims** (grouped by owned behavior, not just filename):
    - **`signal`:** exact duplicates, pedantic literal permutations on the same branch/outcome, trivial getters, zero-assertion smoke tests, dependency-only tests proving external library behavior (`prune`).
-   - **`redundancy`:** overlapping valid cases across copy-pasted boilerplate and redundant heavy fixtures like separate DB spin-ups per tiny check (`consolidate`).
+   - **`redundancy`:** overlapping valid cases across copy-pasted boilerplate and redundant heavy fixtures like separate DB spin-ups per tiny check—especially tests dominating suite wall-clock runtime (`consolidate`).
    - **`assertions`:** weak/vacuous assertions (`is_ok()` / `200` without verifying state or error semantics), tautological mocks, and implementation-coupled assertions checking private helpers, mock call counts, call order, or static source layout (`tighten`).
    - **`reliability`:** shared mutable state, leaked globals/env/files/DB rows, hardcoded ports, external network/host coupling, and test-order/parallel contention (`isolate`); async race conditions, unordered collection/SQL assertions, unseeded randomness, clock/timezone drift, and arbitrary timing waits (`harden`).
    - **`coverage`:** inspect uncovered line/branch clusters (from coverage report when available) alongside production code to identify critical locally owned functionality at risk—happy paths AND failure modes, auth denials, invalid state transitions, idempotency, error recovery, boundary translation—each naming a concrete scenario, observable assertion, stable interface, and expected coverage delta (`cover`). Flag untestable production code lacking a stable interface as a design blocker rather than suggesting internal mocks.
    - Check `fixed`, `still_open`, or `partially_fixed` for any overlapping open ledger findings.
-5. Return:
+6. Return:
    - **Executive Diagnosis**: blunt 2–3 sentence read of suite signal, assertion fidelity, reliability, and behavioral coverage.
    - **Claim Inventory Highlights**: concise breakdown of tests by classification (`keep`, `prune`, `consolidate`, `tighten`, `isolate`, `harden`, `unsettled`).
    - **Prior Findings Check** *(if any overlapped)*
