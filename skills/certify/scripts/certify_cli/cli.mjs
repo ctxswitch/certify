@@ -138,7 +138,7 @@ function cmdFootprint(cfg, positionals, flags) {
   process.stdout.write(
     `Scope: ${res.scope}\n` +
       `Test files: ${res.test_file_count} (+${res.inline_test_file_count} inline, ${res.existing_scaffolding.length} shared helper(s)) | Cases: ${res.test_cases} | Test LOC: ${res.test_loc} | Prod LOC: ${res.prod_loc}\n` +
-      `Reliability hints: ${res.reliability_signals.length} file(s) | Sprawl/scaffolding hints: ${res.sprawl_signals.length} file(s)${res.repeated_module_mocks.length ? `, ${res.repeated_module_mocks.length} repeated mock target(s)` : ""}\n`,
+      `Reliability hints: ${res.reliability_signals.length} file(s) | Sprawl/scaffolding hints: ${res.sprawl_signals.length} file(s)${res.repeated_module_mocks.length ? `, ${res.repeated_module_mocks.length} repeated mock target(s)` : ""}${res.duplicated_harnesses.length ? `, ${res.duplicated_harnesses.length} duplicated harness(es)` : ""}\n`,
   );
 }
 

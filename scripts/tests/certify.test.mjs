@@ -841,8 +841,28 @@ test("classifies shared test scaffolding, detects test sprawl/mega-tests/repeate
     assert.equal(isTestHelperPath("src/app.ts"), false);
 
     writeFile(dir, "crates/test_utils/src/kube.rs", "pub fn validating_client() {}\n");
-    writeFile(dir, "crates/server/tests/server/common/mod.rs", "pub fn setup() {}\n");
+    writeFile(dir, "crates/server/tests/server/common/mod.rs", "pub async fn setup() {}\npub async fn exchange_token() {}\n");
     writeFile(dir, "ui/src/test/helpers.tsx", "export function makeAuthState() { return {}; }\n");
+
+    // Test file re-implementing setup() and exchange_token() that already exist in common/mod.rs + 4 one-off repetitive tests
+    writeFile(
+      dir,
+      "crates/server/tests/server/dup_harness.rs",
+      [
+        "struct MockControlPlane;",
+        "async fn setup() {}",
+        "async fn exchange_token() {}",
+        "#[test] fn rejects_empty_name() { assert!(true); }",
+        "#[test] fn rejects_slash_name() { assert!(true); }",
+        "#[test] fn rejects_long_name() { assert!(true); }",
+        "#[test] fn rejects_upper_name() { assert!(true); }",
+      ].join("\n"),
+    );
+    writeFile(
+      dir,
+      "crates/agent/tests/other_harness.rs",
+      "struct MockControlPlane;\n#[test] fn ok() { assert!(true); }\n",
+    );
 
     // Inline #[cfg(test)] integration bloat with TcpListener/axum inside src/
     writeFile(
@@ -926,6 +946,30 @@ test("classifies shared test scaffolding, detects test sprawl/mega-tests/repeate
 
     assert.equal(byFile.get("pkg/big_test.go").mega_tests[0].name, "TestHuge");
     assert.equal(byFile.get("tests/test_big.py").mega_tests[0].name, "test_huge");
+    assert.deepEqual(byFile.get("crates/server/tests/server/dup_harness.rs").table_driven_candidates, [
+      { prefix: "rejects", count: 4 },
+    ]);
+
+    const dupHarnessBySym = new Map(fp.duplicated_harnesses.map((d) => [d.symbol, d.files]));
+    assert.deepEqual(dupHarnessBySym.get("setup"), [
+      "crates/server/tests/server/common/mod.rs",
+      "crates/server/tests/server/dup_harness.rs",
+    ]);
+    assert.deepEqual(dupHarnessBySym.get("exchange_token"), [
+      "crates/server/tests/server/common/mod.rs",
+      "crates/server/tests/server/dup_harness.rs",
+    ]);
+    assert.deepEqual(dupHarnessBySym.get("MockControlPlane"), [
+      "crates/agent/tests/other_harness.rs",
+      "crates/server/tests/server/dup_harness.rs",
+    ]);
+
+    // Scoped footprint also catches re-implementing a helper already in repo scaffolding
+    const scopedDup = measureFootprint(cfg, { targets: ["crates/server/tests/server/dup_harness.rs"] });
+    assert.equal(
+      scopedDup.duplicated_harnesses.some((d) => d.symbol === "exchange_token"),
+      true,
+    );
 
     assert.deepEqual(fp.repeated_module_mocks, [
       {

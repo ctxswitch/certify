@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { collectTargetFiles, isTestFilePath, isTestHelperPath, languageForFile, walkRepoFiles } from "./files.mjs";
-import { aggregateRepeatedMocks, analyzeTestSprawl } from "./sprawl.mjs";
+import { aggregateDuplicatedHarnesses, aggregateRepeatedMocks, analyzeTestSprawl, extractHarnessSymbols } from "./sprawl.mjs";
 
 const TEST_CASE_PATTERNS = {
   rust: [
@@ -190,6 +190,7 @@ export function analyzeTestFile(repoRoot, relPath) {
         hints: null,
         sprawl: null,
         moduleMockTargets: [],
+        harnessSymbols: extractHarnessSymbols(text),
       };
     }
   } else if (pathIsTest) {
@@ -221,6 +222,7 @@ export function analyzeTestFile(repoRoot, relPath) {
       hints: null,
       sprawl: null,
       moduleMockTargets: [],
+      harnessSymbols: [],
     };
   }
 
@@ -236,7 +238,7 @@ export function analyzeTestFile(repoRoot, relPath) {
     wall_clock_calls: countMatches(testText, [WALL_CLOCK_PATTERN]),
   };
   const hasHints = Object.values(hints).some((n) => n > 0);
-  const { signal: sprawl, moduleMockTargets } = analyzeTestSprawl({
+  const { signal: sprawl, moduleMockTargets, harnessSymbols } = analyzeTestSprawl({
     relPath,
     language,
     kind,
@@ -255,6 +257,7 @@ export function analyzeTestFile(repoRoot, relPath) {
     hints: hasHints ? hints : null,
     sprawl,
     moduleMockTargets,
+    harnessSymbols,
   };
 }
 
@@ -264,7 +267,12 @@ function collectRepoScaffolding(cfg) {
     if (!isTestHelperPath(rel)) continue;
     const info = analyzeTestFile(cfg.repoRoot, rel);
     if (info && info.kind === "test_helper") {
-      helpers.push({ file: rel, language: info.language, loc: info.totalLoc });
+      helpers.push({
+        file: rel,
+        language: info.language,
+        loc: info.totalLoc,
+        symbols: info.harnessSymbols,
+      });
     }
   }
   return helpers;
@@ -281,6 +289,7 @@ export function measureFootprint(cfg, opts = {}) {
   const reliabilitySignals = [];
   const sprawlSignals = [];
   const mockFilesByTarget = new Map();
+  const harnessFilesBySymbol = new Map();
 
   let totalTestLoc = 0;
   let totalProdLoc = 0;
@@ -371,9 +380,23 @@ export function measureFootprint(cfg, opts = {}) {
       list.push(rel);
       mockFilesByTarget.set(target, list);
     }
+    for (const sym of info.harnessSymbols || []) {
+      const list = harnessFilesBySymbol.get(sym) || [];
+      list.push(rel);
+      harnessFilesBySymbol.set(sym, list);
+    }
   }
 
   const existingScaffolding = scope === "all" ? testHelperFiles : collectRepoScaffolding(cfg);
+  if (scope !== "all") {
+    for (const helper of existingScaffolding) {
+      for (const sym of helper.symbols || []) {
+        const list = harnessFilesBySymbol.get(sym) || [];
+        list.push(helper.file);
+        harnessFilesBySymbol.set(sym, list);
+      }
+    }
+  }
 
   return {
     scope,
@@ -390,9 +413,10 @@ export function measureFootprint(cfg, opts = {}) {
     by_suite: bySuite,
     test_files: testFiles,
     inline_test_files: inlineTestFiles,
-    existing_scaffolding: existingScaffolding,
+    existing_scaffolding: existingScaffolding.map(({ file, language, loc }) => ({ file, language, loc })),
     reliability_signals: reliabilitySignals,
     sprawl_signals: sprawlSignals,
     repeated_module_mocks: aggregateRepeatedMocks(mockFilesByTarget),
+    duplicated_harnesses: aggregateDuplicatedHarnesses(harnessFilesBySymbol),
   };
 }
