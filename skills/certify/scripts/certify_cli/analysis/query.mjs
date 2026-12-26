@@ -1304,7 +1304,7 @@ export function projectTestGraph(graph, scopedFiles, opts = {}) {
 
     const seenTableTargets = new Set();
     for (const [key, items] of smallByTargetAndStem.entries()) {
-      if (items.length >= 4) {
+      if (items.length >= 3) {
         const [targetSig, stem] = key.split("::");
         seenTableTargets.add(targetSig);
         tableDrivenCandidates.push({
@@ -1319,7 +1319,7 @@ export function projectTestGraph(graph, scopedFiles, opts = {}) {
       }
     }
     for (const [targetSig, items] of tinyByTarget.entries()) {
-      if (items.length >= 5 && !seenTableTargets.has(targetSig)) {
+      if (items.length >= 4 && !seenTableTargets.has(targetSig)) {
         tableDrivenCandidates.push({
           signal_key: `table_cand:${rec.file}:${targetSig}`,
           file: rec.file,
