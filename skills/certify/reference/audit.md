@@ -31,18 +31,18 @@ For large suites, initialize `.cache/certify/<session>/` per [run-format.md](run
 **Hard invariant:** Delegate code and test inspection to **one fresh read-only sub-agent** (`invoke_subagent`, TypeName `research`). Only fall back inline if no sub-agent tool is exposed, and prefix the report with `⚠️ DEGRADED: inline audit (no sub-agent tool exposed)`.
 
 Instruct the sub-agent to:
-1. **No-shell constraint:** Use **`read_file` ONLY—never run shell commands or test runners**. Pass the exact list of test files, inline-test files, production files (from `footprint`), reliability signals (sleep/wall-clock hits), and `/tmp/certify-audit-coverage.json` (if captured) directly in the prompt.
+1. **No-shell constraint:** Use **`read_file` ONLY—never run shell commands or test runners**. Pass the exact list of test files, inline-test files, production files (from `footprint`), static reliability hints (only as starting pointers, not exhaustive), and `/tmp/certify-audit-coverage.json` (if captured) directly in the prompt.
 2. Read `<skill-dir>/reference/test-anti-patterns.md`, `<skill-dir>/reference/scoring-rubric.md`, and `.certify/config.json` (if present) first.
 3. Review the suite as a **set of locally owned behavioral claims** (grouped by owned behavior, not just filename):
    - **`signal`:** exact duplicates, pedantic literal permutations on the same branch/outcome, trivial getters, zero-assertion smoke tests, dependency-only tests proving external library behavior (`prune`).
    - **`redundancy`:** overlapping valid cases across copy-pasted boilerplate and redundant heavy fixtures like separate DB spin-ups per tiny check (`consolidate`).
-   - **`assertions`:** weak/vacuous assertions (`is_ok()` / `200` without verifying state or error semantics), tautological mocks, and implementation-coupled assertions checking private helpers, mock call counts, call order, or static source layout (`strengthen`).
-   - **`reliability`:** real sleeps, wall-clock/timezone dependence, unseeded randomness, hardcoded ports/paths, shared mutable state, and test-order dependence (`stabilize`).
+   - **`assertions`:** weak/vacuous assertions (`is_ok()` / `200` without verifying state or error semantics), tautological mocks, and implementation-coupled assertions checking private helpers, mock call counts, call order, or static source layout (`tighten`).
+   - **`reliability`:** shared mutable state, leaked globals/env/files/DB rows, hardcoded ports, external network/host coupling, and test-order/parallel contention (`isolate`); async race conditions, unordered collection/SQL assertions, unseeded randomness, clock/timezone drift, and arbitrary timing waits (`harden`).
    - **`coverage`:** inspect uncovered line/branch clusters (from coverage report when available) alongside production code to identify critical locally owned functionality at risk—happy paths AND failure modes, auth denials, invalid state transitions, idempotency, error recovery, boundary translation—each naming a concrete scenario, observable assertion, stable interface, and expected coverage delta (`cover`). Flag untestable production code lacking a stable interface as a design blocker rather than suggesting internal mocks.
    - Check `fixed`, `still_open`, or `partially_fixed` for any overlapping open ledger findings.
 4. Return:
    - **Executive Diagnosis**: blunt 2–3 sentence read of suite signal, assertion fidelity, reliability, and behavioral coverage.
-   - **Claim Inventory Highlights**: concise breakdown of tests by classification (`keep`, `prune`, `consolidate`, `strengthen`, `stabilize`, `unsettled`).
+   - **Claim Inventory Highlights**: concise breakdown of tests by classification (`keep`, `prune`, `consolidate`, `tighten`, `isolate`, `harden`, `unsettled`).
    - **Prior Findings Check** *(if any overlapped)*
    - **Findings** (`P0`|`P1`|`P2`|`P3`, each assigned to **one primary category**, with `suite`, `files`, `title`, `why`, `fix`, `action`, `coverage_evidence`, `expected_delta`).
    - **What Holds Cleanly**: 2–3 concrete tests or suites worth preserving.
@@ -57,7 +57,7 @@ Validate findings against `.certify/config.json` waivers and [scoring-rubric.md]
 3. **Executive Diagnosis** + **Prior Findings Check** *(if applicable)*
 4. **Findings** (grouped `P0` → `P1` → `P2` → `P3`, with `T<n>` ledger IDs and clickable file links).
 5. **Recommended Actions (Phase-Separated Ordered Sequence)**:
-   - **Phase 1 — Stabilize & Reduce (baseline-preserving):** `stabilize` (if flakiness blocks clean runs), then `consolidate` & `prune` (strictly before adding new coverage so coverage non-regression stays honest), then `strengthen` (tighten weak/coupled assertions on survivors).
+   - **Phase 1 — Isolate, Harden & Reduce (baseline-preserving):** `isolate` / `harden` (if state leaks or flakiness block clean runs), then `consolidate` & `prune` (strictly before adding new coverage so coverage non-regression stays honest), then `tighten` (upgrade weak/coupled assertions on survivors).
    - **Phase 2 — Close Critical Gaps (fresh baseline):** `cover` for confirmed critical uncovered functionality (never mixed into Phase 1).
    - **Design Blockers (Production):** list any untestable production designs separately (outside `certify`'s edit scope).
    - Skip commands with zero findings. End with `/certify audit <scope>` as the single re-verification step if changes were recommended.

@@ -67,6 +67,17 @@ const SLEEP_PATTERN =
 const WALL_CLOCK_PATTERN =
   /\b(?:Date\.now|new\s+Date\(\)|SystemTime::now|Utc::now|Local::now|time\.Now|datetime\.now|Instant::now|Clock\.system|DateTime\.Now)\b/g;
 
+const UNSEEDED_RANDOM_PATTERN =
+  /\b(?:Math\.random|rand::random|random\.(?:random|randint|choice|uniform)|rand\.(?:Intn|Float64|Int)|Random\.rand)\s*\(/g;
+
+const ENV_MUTATION_PATTERN =
+  /\b(?:process\.env\.[A-Za-z_]\w*\s*=|process\.env\[[^\]]+\]\s*=|std::env::(?:set_var|remove_var)|os\.(?:Setenv|Unsetenv|putenv)|os\.environ\[[^\]]+\]\s*=|ENV\[[^\]]+\]\s*=)/g;
+
+const FIXED_TEMP_PATH_PATTERN = /["'`]\/(?:tmp|var\/tmp)\/[A-Za-z0-9._/-]+["'`]/g;
+
+const HARDCODED_PORT_PATTERN =
+  /["'`](?:https?:\/\/)?(?:localhost|127\.0\.0\.1|0\.0\.0\.0):([1-9]\d{2,4})(?:\/|["'`])/g;
+
 function countNonEmptyLines(text) {
   let count = 0;
   for (const line of text.split(/\r?\n/)) {
@@ -186,16 +197,22 @@ export function analyzeTestFile(repoRoot, relPath) {
       testLoc: 0,
       prodLoc: totalLoc,
       testCases: 0,
-      sleepCalls: 0,
-      wallClockCalls: 0,
+      hints: null,
     };
   }
 
   const testLoc = kind === "test_file" ? totalLoc : countNonEmptyLines(testText);
   const prodLoc = kind === "test_file" ? 0 : Math.max(0, totalLoc - testLoc);
   const testCases = countMatches(testText, TEST_CASE_PATTERNS[language]);
-  const sleepCalls = countMatches(testText, [SLEEP_PATTERN]);
-  const wallClockCalls = countMatches(testText, [WALL_CLOCK_PATTERN]);
+  const hints = {
+    env_mutations: countMatches(testText, [ENV_MUTATION_PATTERN]),
+    fixed_temp_paths: countMatches(testText, [FIXED_TEMP_PATH_PATTERN]),
+    hardcoded_ports: countMatches(testText, [HARDCODED_PORT_PATTERN]),
+    unseeded_random: countMatches(testText, [UNSEEDED_RANDOM_PATTERN]),
+    sleep_calls: countMatches(testText, [SLEEP_PATTERN]),
+    wall_clock_calls: countMatches(testText, [WALL_CLOCK_PATTERN]),
+  };
+  const hasHints = Object.values(hints).some((n) => n > 0);
 
   return {
     relPath,
@@ -205,8 +222,7 @@ export function analyzeTestFile(repoRoot, relPath) {
     testLoc,
     prodLoc,
     testCases,
-    sleepCalls,
-    wallClockCalls,
+    hints: hasHints ? hints : null,
   };
 }
 
@@ -284,11 +300,10 @@ export function measureFootprint(cfg, opts = {}) {
       suiteBucket.prod_files.push(rel);
     }
 
-    if (info.sleepCalls > 0 || info.wallClockCalls > 0) {
+    if (info.hints) {
       reliabilitySignals.push({
         file: rel,
-        sleep_calls: info.sleepCalls,
-        wall_clock_calls: info.wallClockCalls,
+        ...info.hints,
       });
     }
   }

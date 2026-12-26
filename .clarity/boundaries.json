@@ -78,7 +78,7 @@
       "paths": [
         "docs/**"
       ],
-      "owns": "Static GitHub Pages landing site, interactive 11-command workbench, and Agent Installation guide.",
+      "owns": "Static GitHub Pages landing site, interactive 12-command workbench, walkthrough, and Agent Installation guide.",
       "must_not_know": "Node CLI implementation internals.",
       "forbid_imports": ["cli-core", "cli-analysis", "cli-coverage", "cli-entry"]
     }

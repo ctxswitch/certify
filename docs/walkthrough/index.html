@@ -124,7 +124,7 @@
         <nav class="ex-toc" aria-label="Walkthrough stages">
           <a href="#stage-init">1. Baseline &amp; setup bugs</a>
           <a href="#stage-audit">2. Audit claims &amp; gaps</a>
-          <a href="#stage-strengthen">3. Phase 1: Strengthen</a>
+          <a href="#stage-tighten">3. Phase 1: Tighten</a>
           <a href="#stage-cover">4. Phase 2: Cover gaps</a>
           <a href="#stage-verify">5. Final 4/4 re-audit</a>
         </nav>
@@ -222,7 +222,7 @@ Rating: 3/4 | 0 P0, 4 P1, 6 P2, 0 P3 | LCOV: 79.90% lines · 65.77% branches · 
   T9  [P2] assertions  reliability_signals.length === 2 masks deleting WALL_CLOCK_PATTERN
   T10 [P2] signal      Grab-bag tests bundle 4-5 unrelated subsystems in single test() blocks
 
-Phase 1 (baseline-preserving): /certify strengthen T9 T10
+Phase 1 (baseline-preserving): /certify tighten T9 T10
 Phase 2 (fresh baseline):      /certify cover T1 T2 T3 T4 T5 T6 T7 T8</pre>
         </div>
 
@@ -299,14 +299,14 @@ Phase 2 (fresh baseline):      /certify cover T1 T2 T3 T4 T5 T6 T7 T8</pre>
                 <td><code>assertions</code></td>
                 <td><span class="ex-pill">P2</span></td>
                 <td>Asserting <code>reliability_signals.length === 2</code> stayed green even if <code>WALL_CLOCK_PATTERN</code> was deleted because <code>setTimeout</code> lived in the same file; ledger severity upgrade &amp; notes were not checked.</td>
-                <td>Phase 1 · <code>/certify strengthen</code></td>
+                <td>Phase 1 · <code>/certify tighten</code></td>
               </tr>
               <tr>
                 <td><code>T10</code></td>
                 <td><code>signal</code></td>
                 <td><span class="ex-pill">P2</span></td>
                 <td>Three grab-bag tests combined 4–5 unrelated subsystems in one <code>test()</code> block so an early failure hid downstream breaks.</td>
-                <td>Phase 1 · <code>/certify strengthen</code></td>
+                <td>Phase 1 · <code>/certify tighten</code></td>
               </tr>
             </tbody>
           </table>
@@ -317,13 +317,13 @@ Phase 2 (fresh baseline):      /certify cover T1 T2 T3 T4 T5 T6 T7 T8</pre>
     <!-- ===================================================================
          STAGE 3 — Phase 1: Strengthen Existing Suite + Live Regression Catch
          =================================================================== -->
-    <section class="section section-tinted" id="stage-strengthen">
+    <section class="section section-tinted" id="stage-tighten">
       <div class="container">
         <div class="ex-stage-head">
           <div class="ex-stage-top">
-            <h2 class="section-title">3. Strengthen assertions against the gate</h2>
+            <h2 class="section-title">3. Tighten assertions against the gate</h2>
             <div class="ex-cmd-stack">
-              <code>/certify strengthen T9 T10</code>
+              <code>/certify tighten T9 T10</code>
               <code>certify coverage compare</code>
             </div>
           </div>
@@ -519,7 +519,7 @@ Suite: 15/15 focused contract tests passing (0 mocks, 0 flakes).</pre>
           </div>
           <div class="ex-cta-actions">
             <a class="btn-solid" href="../install/">Install Certify →</a>
-            <a class="btn-ghost" href="../#commands">Browse all 11 commands</a>
+            <a class="btn-ghost" href="../#commands">Browse all 12 commands</a>
           </div>
         </div>
       </div>
@@ -542,6 +542,6 @@ Suite: 15/15 focused contract tests passing (0 mocks, 0 flakes).</pre>
     </div>
   </footer>
 
-  <script src="../app.js?v=20261225b" defer></script>
+  <script src="../app.js?v=20261225c" defer></script>
 </body>
 </html>

@@ -4,7 +4,7 @@ Delete zero-value tests—exact duplicates, pedantic literal permutations, trivi
 
 **Hard boundaries:**
 - Never merge valid overlapping cases/fixtures here (use [consolidate.md](consolidate.md)).
-- Never rewrite weak assertions here (use [strengthen.md](strengthen.md)).
+- Never upgrade weak assertions here (use [tighten.md](tighten.md)).
 - Never add new tests for uncovered paths during `prune`—new coverage masks coverage lost by deletions (use [cover.md](cover.md) separately).
 - Never edit production code.
 

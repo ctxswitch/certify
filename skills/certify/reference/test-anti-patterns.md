@@ -1,6 +1,6 @@
 # Certify Anti-Patterns & Diagnostic Tests
 
-Load this before evaluating tests (`review`, `audit`) and immediately before modifying tests (`prune`, `consolidate`, `strengthen`, `stabilize`, `cover`).
+Load this before evaluating tests (`review`, `audit`) and immediately before modifying tests (`prune`, `consolidate`, `tighten`, `isolate`, `harden`, `cover`).
 
 ## The Five Diagnostic Tests
 
@@ -11,16 +11,16 @@ Run these concrete questions against every non-trivial test or test group in sco
    If the answer is "none", "already proved by test X with equal or stronger assertions", or "only checks how a third-party library behaves", the test is a `prune` candidate.
 2. **The Mutation Test (Assertion Strength)**
    *If you subtly break the production logic (flip a condition, skip persisting a field, return the wrong error code, bypass an auth check), does this test actually fail?*
-   If the test stays green because it only asserts `is_ok()` / `200` / non-null or mocks away the real code, it is an `assertions` defect (`strengthen`).
+   If the test stays green because it only asserts `is_ok()` / `200` / non-null or mocks away the real code, it is an `assertions` defect (`tighten`).
 3. **The Refactor-Survival Test (Implementation Coupling)**
    *If you rename a private helper, change internal call order, or swap an internal data structure without changing externally observable behavior, does this test break?*
-   If yes—and that internal detail is not an intentional public contract—the test is coupled to implementation (`strengthen`).
+   If yes—and that internal detail is not an intentional public contract—the test is coupled to implementation (`tighten`).
 4. **The Cost-Per-Claim Test (Fixture & Setup Duplication)**
    *Are multiple tests independently spinning up expensive fixtures (databases, HTTP servers, temp repos) or repeating identical setup to check tiny variations of the same contract?*
    Consolidating them into shared-fixture or table-driven contract tests keeps case-level failure reporting while cutting runtime and maintenance cost (`consolidate`).
-5. **The Repeat & Reorder Test (Determinism & Isolation)**
-   *Does this test still pass if run alone, run 10 times in a row, run in parallel, run in reverse order, or run in a different timezone/under heavy CPU load?*
-   Sleeps, wall-clock checks, hardcoded ports, unseeded randomness, or shared mutable globals are `reliability` defects (`stabilize`).
+5. **The Isolation & Repeatability Test (Reliability)**
+   *Does this test still pass if run alone, in reverse or shuffled order, in parallel, 10 times in a row under CPU load, or on a fresh machine in another timezone?*
+   State, env, port, file, or order contamination belongs to `isolate`; async races, unordered assertions, unseeded randomness, clock drift, and timing waits belong to `harden`.
 
 ## Concrete Anti-Patterns by Category
 
@@ -46,10 +46,11 @@ Run these concrete questions against every non-trivial test or test group in sco
 - **Dependency behavior tests:** Proving that the language stdlib, ORM, serialization library, or web framework obeys its own documented contract with no local configuration, policy, or error mapping at the boundary.
 - **Zero-assertion smoke tests:** Calling a function solely to confirm it does not panic/throw when no crash bug or invariant is actually under test.
 
-### 5. Reliability & Isolation (`reliability`)
-- **Timing fragility:** Real `sleep()` / `setTimeout()` waits used to synchronize async work instead of deterministic barriers, channels, fake clocks, or polling with bounded assertions.
-- **Clock & randomness leaks:** Uncontrolled `Date.now()` / `Utc::now()` / `time.Now()` comparisons, local-timezone assumptions, or unseeded randomness causing intermittent failures.
-- **Shared mutable state:** Global singletons, static counters, shared temp paths, hardcoded ports (`:8080`), environment variable mutations without cleanup, or tests that only pass when run in a specific order.
+### 5. Reliability — Isolation & Determinism (`reliability`)
+- **Shared mutable state & order coupling (`isolate`):** Global singletons, module caches, dirty DB tables, uncleaned env vars, or tests that only pass when another test ran first.
+- **Host, file, port & network leakage (`isolate`):** Fixed `/tmp/...` paths, hardcoded ports (`:8080`), live external network/DNS calls, local home-directory config reads, or OS-specific path assumptions.
+- **Async races & timing fragility (`harden`):** Unsynchronized background tasks/goroutines/promises, or arbitrary `sleep()` / `setTimeout()` waits used instead of explicit barriers, channels, or fake clocks.
+- **Unordered assertions, unseeded randomness & clock drift (`harden`):** Asserting exact order on unordered maps/sets/SQL queries without `ORDER BY`, unseeded random generators, or uncontrolled wall-clock/local-timezone comparisons.
 
 ## Anti-Rationalization Rules
 

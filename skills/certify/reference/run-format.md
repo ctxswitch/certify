@@ -1,6 +1,6 @@
 # Certify Run Format (Resumable Working Memory)
 
-For multi-batch runs (`audit`, `prune`, `consolidate`, `strengthen`, `stabilize`, `cover`) on medium or large suites, store working memory in `.cache/certify/<session>/` so long runs survive context compaction without losing claim mappings or coverage baselines.
+For multi-batch runs (`audit`, `prune`, `consolidate`, `tighten`, `isolate`, `harden`, `cover`) on medium or large suites, store working memory in `.cache/certify/<session>/` so long runs survive context compaction without losing claim mappings or coverage baselines.
 
 Each session directory belongs to **one** run. Never overwrite or delete another session's directory. Delete `.cache/certify/<session>/` only after every closing check passes and the final user-facing report has been delivered.
 
@@ -47,7 +47,7 @@ One entry per independently meaningful test or parameterized case:
 - Kind: behavior | boundary | none | unsettled
 - Production path:
 - Overlaps:
-- Classification: keep | prune: redundant | prune: pedantic | prune: dependency | consolidate | strengthen: weak | strengthen: coupled | stabilize | unsettled
+- Classification: keep | prune: redundant | prune: pedantic | prune: dependency | consolidate | tighten: weak | tighten: coupled | isolate | harden | unsettled
 - Evidence:
 - Survivor: <required for redundant/consolidated entries>
 - Batch:

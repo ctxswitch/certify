@@ -42,7 +42,11 @@ test("measures test footprint, inline tests, and per-file reliability signals ac
       "src/lib.rs",
       `pub fn add(a: i32, b: i32) -> i32 { a + b }\n#[cfg(test)]\nmod tests {\n  #[test]\n  fn adds() { std::thread::sleep(std::time::Duration::from_millis(5)); }\n  #[tokio::test]\n  async fn async_case() {}\n}\n`,
     );
-    writeFile(dir, "src/app.test.ts", `test("a", () => { setTimeout(() => {}, 10); });\nit("b", () => { Date.now(); });\n`);
+    writeFile(
+      dir,
+      "src/app.test.ts",
+      `test("a", () => { process.env.API_KEY = "x"; const u = "http://localhost:8080/api"; const p = "/tmp/shared.db"; setTimeout(() => {}, 10); });\nit("b", () => { Math.random(); Date.now(); });\n`,
+    );
     writeFile(dir, "pkg/math_test.go", `package pkg\nfunc TestAdd(t *testing.T) { t.Run("sub", func(t *testing.T) {}) }\n`);
     writeFile(dir, "tests/test_auth.py", `def test_login():\n  pass\nasync def test_logout():\n  pass\n`);
     writeFile(dir, "src/test/java/AppTest.java", `class AppTest { @Test void one() {} @ParameterizedTest void two() {} }\n`);
@@ -63,8 +67,24 @@ test("measures test footprint, inline tests, and per-file reliability signals ac
     assert.equal(fp.test_cases, 18);
     assert.equal(Object.keys(fp.by_language).length, 13);
     assert.deepEqual(fp.reliability_signals, [
-      { file: "src/app.test.ts", sleep_calls: 1, wall_clock_calls: 1 },
-      { file: "src/lib.rs", sleep_calls: 1, wall_clock_calls: 0 },
+      {
+        file: "src/app.test.ts",
+        env_mutations: 1,
+        fixed_temp_paths: 1,
+        hardcoded_ports: 1,
+        unseeded_random: 1,
+        sleep_calls: 1,
+        wall_clock_calls: 1,
+      },
+      {
+        file: "src/lib.rs",
+        env_mutations: 0,
+        fixed_temp_paths: 0,
+        hardcoded_ports: 0,
+        unseeded_random: 0,
+        sleep_calls: 1,
+        wall_clock_calls: 0,
+      },
     ]);
   });
 });

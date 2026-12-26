@@ -138,7 +138,7 @@ function cmdFootprint(cfg, positionals, flags) {
   process.stdout.write(
     `Scope: ${res.scope}\n` +
       `Test files: ${res.test_file_count} (+${res.inline_test_file_count} inline) | Cases: ${res.test_cases} | Test LOC: ${res.test_loc} | Prod LOC: ${res.prod_loc}\n` +
-      `Reliability signals: ${res.reliability_signals.length} file(s) with sleep/wall-clock calls\n`,
+      `Reliability hints: ${res.reliability_signals.length} file(s) with static isolation/determinism hints\n`,
   );
 }
 

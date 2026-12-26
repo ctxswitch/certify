@@ -2,7 +2,7 @@
 
 **Tests that actually prove something.**
 
-AI coding agents write lots of tests fast—and quietly fill suites with copy-pasted fixtures, pedantic permutations, `is_ok()` rubber stamps, and brittle mocks. **Certify** gives your coding agent eleven focused commands, deterministic coverage-diff checks, and persistent `.certify/` state in git so your test suite stays lean, reliable, and grounded in real behavior.
+AI coding agents write lots of tests fast—and quietly fill suites with copy-pasted fixtures, pedantic permutations, `is_ok()` rubber stamps, and brittle mocks. **Certify** gives your coding agent twelve focused commands, deterministic coverage-diff checks, and persistent `.certify/` state in git so your test suite stays lean, reliable, and grounded in real behavior.
 
 - **Docs & Walkthrough:** https://ctxswitch.github.io/certify/
 - **Agent Setup Protocol:** https://ctxswitch.github.io/certify/prompts/agent-setup.md
@@ -42,8 +42,9 @@ Requires Node.js 18+. Zero runtime npm dependencies.
 | | `/certify audit [target]` | Full isolated suite audit: coverage baseline, claim-by-claim inventory, assertion/flakiness check & critical gaps |
 | **Act** | `/certify prune [target]` | Delete exact duplicates, pedantic permutations, dependency-only & zero-assertion tests with zero coverage drop |
 | | `/certify consolidate [target]` | Merge overlapping cases and duplicated heavy fixtures while keeping case-level failure reporting |
-| | `/certify strengthen [target]` | Replace weak checks, tautological mocks & implementation-coupled assertions with observable contract checks |
-| | `/certify stabilize [target]` | Eliminate sleeps, wall-clock/port/global-state leaks & test-order dependence |
+| | `/certify tighten [target]` | Upgrade weak checks, tautological mocks & implementation-coupled assertions into observable contract checks |
+| | `/certify isolate [target]` | Eliminate shared mutable state, leaked globals/env/files/DB rows, hardcoded ports, external network calls & order/parallel contention |
+| | `/certify harden [target]` | Eliminate async race conditions, unordered collection/SQL assertions, unseeded randomness, clock drift & timing waits |
 | | `/certify cover [target]` | From a clean baseline, add focused tests for critical uncovered behavior and prove the coverage gain |
 | | `/certify waive <ID> "<reason>"` | Record a narrow, user-confirmed exception in `.certify/config.json` |
 

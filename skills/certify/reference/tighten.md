@@ -1,6 +1,6 @@
-# Certify Strengthen
+# Certify Tighten
 
-Fix weak, vacuous, tautological-mock, and implementation-coupled assertions on **existing flagged tests** so they prove real, externally observable behavior through stable public interfaces—for the **exact same** tested behavior.
+Upgrade weak, vacuous, tautological-mock, and implementation-coupled assertions on **existing flagged tests** so they prove real, externally observable behavior through stable public interfaces—for the **exact same** tested behavior.
 
 **Hard boundaries:**
 - Strictly scoped to existing flagged tests (`assertions` findings); do not add new test suites for unrelated uncovered code paths (use [cover.md](cover.md)).
@@ -22,10 +22,10 @@ For each target finding (`T<n>` ID or flagged test file), read both the test and
 
 *(If an implementation-coupled test protects no locally owned behavior at all because another contract test already proves it, route it to `/certify prune` instead of rewriting it.)*
 
-## Step 3: Strengthen in small batches and verify
+## Step 3: Tighten in small batches and verify
 
 Apply assertion upgrades batch by batch:
-1. Run the canonical test suite and confirm every strengthened test passes cleanly.
+1. Run the canonical test suite and confirm every tightened test passes cleanly.
 2. Run a mental (or temporary local) mutation check: verify that breaking the production invariant this test guards would actually fail the upgraded assertion.
 3. If a coverage baseline was captured, run:
    ```bash
@@ -35,4 +35,4 @@ Apply assertion upgrades batch by batch:
 
 ## Step 4: Close ledger and report
 
-Confirm the diff is strictly limited to tests and test helpers, close resolved `T<n>` ledger IDs, remove `.cache/certify/<session>/` if created, and report each strengthened test (old weak/coupled assertion → new observable contract assertion) plus any untestable production design blockers discovered.
+Confirm the diff is strictly limited to tests and test helpers, close resolved `T<n>` ledger IDs, remove `.cache/certify/<session>/` if created, and report each tightened test (old weak/coupled assertion → new observable contract assertion) plus any untestable production design blockers discovered.

@@ -28,7 +28,7 @@ Instruct the sub-agent to:
 5. Evaluate all 5 categories (`coverage`, `assertions`, `redundancy`, `signal`, `reliability`), checking:
    - Did the diff add duplicate, pedantic, dependency-only, or zero-assertion tests?
    - Are new/modified assertions weak (`is_ok()` without checking state/output), tautological mocks, or coupled to private internals/call counts/static layout?
-   - Did the diff add heavy redundant fixtures or flaky sleeps/wall-clock/port/shared-state dependencies?
+   - Did the diff add heavy redundant fixtures, shared mutable state, env/port/file leaks, order dependence, async races, unordered assertions, or timing fragility?
    - Did the diff add or change critical locally owned production logic (auth, data integrity, state transitions, error paths, boundary translation) without a focused contract test?
    - Check status (`fixed`, `still_open`, `partially_fixed`) for any overlapping open ledger findings.
 6. Return:
@@ -51,7 +51,7 @@ Deliver the full report in chat:
 2. **Category Ratings Table** (all 5 categories: `coverage`, `assertions`, `redundancy`, `signal`, `reliability`, each `1–4`, `4` = best) + diff footprint snapshot.
 3. **Prior Findings Check** *(if applicable)*
 4. **Findings** (grouped `P0` → `P1` → `P2` → `P3`, with assigned `T<n>` IDs and clickable file links).
-5. **Recommended Actions (Ordered Sequence)**: map each actionable finding to its exact command (`prune`, `consolidate`, `strengthen`, `stabilize`, `cover`, or `waive`), keeping reduction (`prune`/`consolidate`) strictly separate from coverage additions (`cover`). End with `/certify review` as the single re-verification step if changes were recommended.
+5. **Recommended Actions (Ordered Sequence)**: map each actionable finding to its exact command (`prune`, `consolidate`, `tighten`, `isolate`, `harden`, `cover`, or `waive`), keeping reduction (`prune`/`consolidate`) strictly separate from coverage additions (`cover`). End with `/certify review` as the single re-verification step if changes were recommended.
 6. **What Holds Cleanly** + **Ledger line** (`Open ledger: X P0, Y P1, Z P2, W P3`).
 
 ## Step 4: Ask targeted triage questions (always last)

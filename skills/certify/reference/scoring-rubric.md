@@ -11,10 +11,10 @@ Assign every finding to **exactly one** primary category—never double-count on
 | Domain | Category | Owns these defects | Action |
 |---|---|---|---|
 | **Proof** | `coverage` | Critical reachable locally owned functionality missing tests—including error paths, auth denials, invalid state transitions, boundary rules, idempotency, recovery, and boundary translation | `/certify cover` *(or production design note if no stable interface exists)* |
-| **Proof** | `assertions` | Weak/vacuous checks (`is_ok()` without verifying outcome), tautological mocks, and implementation-coupled assertions (private internals, mock call counts, call order, static source checks) | `/certify strengthen` *(or `/certify prune` if already covered elsewhere)* |
+| **Proof** | `assertions` | Weak/vacuous checks (`is_ok()` without verifying outcome), tautological mocks, and implementation-coupled assertions (private internals, mock call counts, call order, static source checks) | `/certify tighten` *(or `/certify prune` if already covered elsewhere)* |
 | **Efficiency** | `redundancy` | Exact duplicate tests, overlapping cases fragmented across copy-pasted boilerplate, and redundant heavy fixtures (e.g. separate DB spin-ups per tiny check) | `/certify prune` (exact duplicates) or `/certify consolidate` (merge overlapping cases/fixtures) |
 | **Efficiency** | `signal` | Pedantic literal permutations hitting the same branch/outcome, trivial getters, zero-assertion smoke tests, and dependency-only tests proving external package behavior | `/certify prune` |
-| **Reliability** | `reliability` | Flaky tests: real `sleep()` waits, wall-clock/timezone dependence, unseeded randomness, hardcoded ports/paths, shared mutable state, and test-order dependence | `/certify stabilize` |
+| **Reliability** | `reliability` | Flaky or environment-coupled execution: shared mutable state, order/parallel contention, leaked env/files/ports/network (`isolate`); async races, unordered collection/SQL assertions, unseeded randomness, clock/timezone drift, or timing waits (`harden`) | `/certify isolate` or `/certify harden` |
 
 ## 2. Calibrated Severity Definitions (`P0` – `P3`)
 
@@ -26,7 +26,7 @@ Assign every finding to **exactly one** primary category—never double-count on
   - Critical locally owned behavior, error contract, or state-transition failure mode uncovered (with concrete consequence and named uncovered locations when coverage is available).
   - Weak assertions on important behavior (checking only `200`/`is_ok()`) or pervasive implementation-coupled mock tests that break on behavior-preserving refactors.
   - Heavy-fixture duplication (e.g. spinning up separate DBs/servers per trivial check) materially inflating runtime/maintenance cost, or widespread copy-pasted test blocks.
-  - Flaky test relying on real sleeps, wall clock, hardcoded ports, or execution order.
+  - Flaky test failing under isolation, shuffled order, parallel runs, or repeated stress due to shared state, env/port/network leaks, async races, unordered assertions, unseeded randomness, or timing waits.
 - **`P2` (rating value `3`) — Localized Cleanup or Minor Gap:**
   - Localized redundant duplicates, pedantic literal permutations, trivial getter tests, or dependency-only tests that can be pruned without losing coverage.
   - Localized overlapping cases that can be cleanly consolidated into a table-driven/parameterized test.
