@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Certify — Test-Suite Auditing and Behavioral Proof for Coding Agents</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'%3E%3Crect x='3.5' y='3.5' width='17' height='17' rx='3.5' stroke='%23f1f5f9' stroke-width='2.2'/%3E%3Cpath d='M8 12.4L10.8 15.2L16.4 9.2' stroke='%232dd4bf' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <meta name="description" content="Empirical coverage gates, claim-by-claim test audits, and targeted test cleanup for AI coding agents across 13 programming languages." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Public+Sans:wght@400;500;600&family=Schibsted+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css?v=20261225a" />
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="./">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect x="3.5" y="3.5" width="17" height="17" rx="3.5" stroke="currentColor" stroke-width="2.1" />
+          <path d="M8 12.4L10.8 15.2L16.4 9.2" stroke="var(--accent-mark)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <span class="brand-name">certify</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="#gaps">What it catches</a>
+        <a href="#commands">Commands</a>
+        <a href="#workflow">Workflow</a>
+        <a href="./install/">Agent Guide</a>
+        <a href="https://ctxswitch.github.io/clarity/" target="_blank" rel="noopener">Clarity ↗</a>
+      </nav>
+
+      <div class="header-actions">
+        <a class="icon-toggle" href="https://github.com/ctxswitch/certify" target="_blank" rel="noopener" aria-label="GitHub repository" title="GitHub">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z" />
+          </svg>
+        </a>
+        <a class="header-cta" href="./install/">Install Guide</a>
+        <button id="mobile-menu-toggle" class="icon-toggle mobile-menu-btn" type="button" aria-expanded="false" aria-controls="mobile-nav" aria-label="Open navigation menu">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <line x1="4" y1="7" x2="20" y2="7" />
+            <line x1="4" y1="12" x2="20" y2="12" />
+            <line x1="4" y1="17" x2="20" y2="17" />
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <nav id="mobile-nav" class="mobile-nav" aria-label="Mobile navigation" hidden>
+      <div class="container mobile-nav-inner">
+        <a href="#gaps">What it catches</a>
+        <a href="#commands">Commands</a>
+        <a href="#workflow">Workflow</a>
+        <a href="./install/">Agent Guide</a>
+        <a href="https://ctxswitch.github.io/clarity/" target="_blank" rel="noopener">Clarity ↗</a>
+        <a href="https://github.com/ctxswitch/certify" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </nav>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <div class="container">
+        <div class="hero-grid">
+          <div class="hero-copy-col">
+            <h1 class="hero-title">Tests that prove something.</h1>
+            <p class="hero-lede">
+              Shipping fast with coding agents pads test suites with copy-pasted fixtures, rubber-stamp assertions, and brittle mocks. Certify puts empirical coverage gates, claim-by-claim audits, and targeted test cleanup directly in their workflow.
+            </p>
+
+            <div class="hero-actions">
+              <a class="btn-ghost" href="#commands">Explore all 11 commands →</a>
+            </div>
+
+            <dl class="hero-specs">
+              <div class="spec-line">
+                <dt>Agents</dt>
+                <dd>Claude Code, Antigravity, Codex, Cursor, Gemini CLI, Copilot, Grok Build</dd>
+              </div>
+              <div class="spec-line">
+                <dt>Languages</dt>
+                <dd>Rust, TypeScript / JS, Go, Python, Java, Kotlin, C#, C / C++, Ruby, PHP, Swift, Zig</dd>
+              </div>
+              <div class="spec-line">
+                <dt>Coverage</dt>
+                <dd>LCOV, Go coverprofile, Cobertura / JaCoCo XML, Istanbul / V8 JSON, LLVM-cov JSON</dd>
+              </div>
+            </dl>
+          </div>
+
+          <div class="hero-install-col">
+            <div class="install-box" aria-label="Install Certify">
+              <div class="install-box-top">
+                <div class="seg-tabs" role="tablist" aria-label="Installation method">
+                  <button class="seg-btn active" id="tab-install-prompt" role="tab" aria-selected="true" aria-controls="hero-install-panel" data-install-tab="prompt" type="button">Agent prompt</button>
+                  <button class="seg-btn" id="tab-install-npx" role="tab" aria-selected="false" aria-controls="hero-install-panel" tabindex="-1" data-install-tab="npx" type="button">Skills CLI</button>
+                  <button class="seg-btn" id="tab-install-submodule" role="tab" aria-selected="false" aria-controls="hero-install-panel" tabindex="-1" data-install-tab="submodule" type="button">Submodule</button>
+                </div>
+                <a class="guide-link" href="./install/">Full guide →</a>
+              </div>
+
+              <div class="install-box-body" id="hero-install-panel" role="tabpanel" aria-labelledby="tab-install-prompt">
+                <p class="install-hint" id="hero-install-hint">
+                  Paste into Claude Code, Antigravity, Codex, Cursor, Gemini CLI, Copilot, or Grok Build:
+                </p>
+
+                <div class="code-strip">
+                  <pre class="code-strip-cmd" id="hero-install-cmd">Set up Certify for me by running this and following the steps it prints: curl -fsSL <span class="code-strip-url">https://<wbr>ctxswitch.github.io/<wbr>certify/<wbr>prompts/<wbr>agent-setup.md</span></pre>
+                  <button class="strip-copy-icon copy-trigger" type="button" data-copy-target="hero-install-cmd" data-copy-icon="true" data-default-label="Copy prompt" aria-label="Copy prompt" title="Copy prompt">
+                    <svg class="icon-copy" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <rect x="9" y="9" width="13" height="13" rx="2" />
+                      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                    </svg>
+                    <svg class="icon-check" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <polyline points="20 6 9 17 4 12" />
+                    </svg>
+                  </button>
+                </div>
+
+                <div class="install-foot-row">
+                  <span class="install-safety" id="hero-trust-note">Checks Node.js 18+ · Confirms scope first · Never edits app code</span>
+                  <div class="install-foot-actions">
+                    <button class="quiet-link-btn" id="hero-preview-toggle" type="button" aria-expanded="false" aria-controls="hero-preview-drawer">
+                      Inspect prompt ▾
+                    </button>
+                    <a class="quiet-link" href="./prompts/agent-setup.md" target="_blank" rel="noopener">Raw ↗</a>
+                  </div>
+                </div>
+
+                <pre class="preview-drawer" id="hero-preview-drawer"># Certify — Agent Installation Protocol
+
+1. Check `node -v` (&gt;= 18).
+2. Confirm scope (`project` or `global`).
+3. Run `npx --yes skills add ctxswitch/certify -p -y --json` (or `-g` for global).
+4. Verify `&lt;skill-dir&gt;/scripts/certify context` exits 0 and offer `/certify init`.</pre>
+              </div>
+
+              <div class="quickstart-strip">
+                <div class="qs-item">
+                  <code>/certify init</code>
+                  <span>Lock test &amp; coverage cmds</span>
+                </div>
+                <div class="qs-item">
+                  <code>/certify audit</code>
+                  <span>Claim &amp; coverage audit</span>
+                </div>
+                <div class="qs-item">
+                  <code>/certify prune</code>
+                  <span>Zero-drop noise removal</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-tinted" id="gaps">
+      <div class="container">
+        <div class="section-head">
+          <h2 class="section-title">Where agent-written suites quietly rot</h2>
+          <p class="section-sub">
+            Four test failure modes that pile up under fast iteration, and the command built for each.
+          </p>
+        </div>
+
+        <div class="drift-grid">
+          <article class="drift-card">
+            <div class="drift-card-top">
+              <span class="drift-flag">Pedantic &amp; duplicate noise</span>
+              <button class="inline-cmd-link" type="button" data-jump-cmd="prune">/certify prune</button>
+            </div>
+            <h3>Zero-value tests inflating the suite</h3>
+            <p>
+              Agents pad test counts with literal permutations hitting the exact same branch, duplicate checks, and tests proving third-party libraries behave as documented. <code>prune</code> strips the noise while verifying zero per-file coverage drops.
+            </p>
+          </article>
+
+          <article class="drift-card">
+            <div class="drift-card-top">
+              <span class="drift-flag">Heavy fixture bloat</span>
+              <button class="inline-cmd-link" type="button" data-jump-cmd="consolidate">/certify consolidate</button>
+            </div>
+            <h3>Separate databases for tiny assertions</h3>
+            <p>
+              Ten single-assertion tests each spin up a fresh database or copy-paste forty lines of setup to check one contract. <code>consolidate</code> merges overlapping cases and shared harnesses without hiding case-level failures.
+            </p>
+          </article>
+
+          <article class="drift-card">
+            <div class="drift-card-top">
+              <span class="drift-flag">False confidence</span>
+              <button class="inline-cmd-link" type="button" data-jump-cmd="strengthen">/certify strengthen</button>
+            </div>
+            <h3>Green tests that never prove behavior</h3>
+            <p>
+              Rubber-stamp checks like <code>is_ok()</code>, tautological mocks, and private-helper assertions inflate line coverage without catching regressions. <code>strengthen</code> upgrades existing assertions to verify real observable contracts.
+            </p>
+          </article>
+
+          <article class="drift-card">
+            <div class="drift-card-top">
+              <span class="drift-flag">Uncovered risk</span>
+              <button class="inline-cmd-link" type="button" data-jump-cmd="cover">/certify cover</button>
+            </div>
+            <h3>High line coverage hiding real gaps</h3>
+            <p>
+              Happy paths hit 90% while authorization denials, invalid state transitions, and error recovery go untested. <code>cover</code> starts from a clean baseline, adds focused contract tests, and proves the coverage gain mechanically.
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="commands">
+      <div class="container">
+        <div class="section-head">
+          <h2 class="section-title">Give your agent the exact job</h2>
+          <p class="section-sub">
+            Eleven focused commands across setup, evaluation, and coverage-gated cleanup. Select one to inspect what it runs.
+          </p>
+        </div>
+
+        <div class="workbench">
+          <nav class="workbench-rail" id="wb-dock" aria-label="All eleven Certify commands"></nav>
+
+          <div class="workbench-main">
+            <div class="workbench-inspector" id="wb-inspector" aria-live="polite"></div>
+            <div class="workbench-stage" id="wb-stage" aria-live="polite"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-tinted" id="workflow">
+      <div class="container">
+        <div class="install-grid">
+          <div class="install-intro">
+            <h2 class="section-title">Coverage gates that don't cheat</h2>
+            <p class="section-sub">
+              Baselines, ledgers, and waivers live in git—and every deletion is checked per file and per line.
+            </p>
+            <p class="install-note">
+              <a class="inline-accent-link" href="./install/">Read the Agent Installation Guide →</a>
+            </p>
+          </div>
+
+          <div class="install-steps">
+            <div class="accordion-item open" data-accordion-item>
+              <button class="accordion-trigger" type="button" aria-expanded="true" aria-controls="step-body-1">
+                <span class="step-badge">1</span>
+                <span class="step-heading">Lock in canonical test and coverage commands</span>
+                <span class="step-chevron" aria-hidden="true">−</span>
+              </button>
+              <div class="accordion-body" id="step-body-1">
+                <p class="install-hint">
+                  Run <code>/certify init</code> to discover suites across 13 languages and commit canonical test and coverage commands to <code>.certify/config.json</code>. Every baseline and comparison uses the exact same command.
+                </p>
+              </div>
+            </div>
+
+            <div class="accordion-item" data-accordion-item>
+              <button class="accordion-trigger" type="button" aria-expanded="false" aria-controls="step-body-2">
+                <span class="step-badge">2</span>
+                <span class="step-heading">Audit claims and coverage in a clean context</span>
+                <span class="step-chevron" aria-hidden="true">+</span>
+              </button>
+              <div class="accordion-body" id="step-body-2" hidden>
+                <p class="install-hint">
+                  <code>/certify audit</code> and <code>/certify review</code> run in a fresh read-only context, rating all five dimensions (<code>coverage</code>, <code>assertions</code>, <code>redundancy</code>, <code>signal</code>, <code>reliability</code>) on a <code>1–4</code> scale with zero pass/fail verdicts.
+                </p>
+              </div>
+            </div>
+
+            <div class="accordion-item" data-accordion-item>
+              <button class="accordion-trigger" type="button" aria-expanded="false" aria-controls="step-body-3">
+                <span class="step-badge">3</span>
+                <span class="step-heading">Keep reduction strictly separate from new coverage</span>
+                <span class="step-chevron" aria-hidden="true">+</span>
+              </button>
+              <div class="accordion-body" id="step-body-3" hidden>
+                <p class="install-hint">
+                  <code>prune</code> and <code>consolidate</code> never add tests for uncovered paths—new coverage would hide coverage lost by bad deletions. <code>certify coverage compare</code> enforces zero per-file or per-line drops before <code>cover</code> runs on a fresh baseline.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="capabilities-row">
+          <div class="cap-item">
+            <h3>Mechanical coverage diffing</h3>
+            <p>Built-in zero-dependency parsers read LCOV, Go coverprofile, Cobertura/JaCoCo XML, Istanbul/V8 JSON, and LLVM-cov JSON—catching single-line losses even when overall repo coverage rises.</p>
+          </div>
+          <div class="cap-item">
+            <h3>Paired with Clarity for production code</h3>
+            <p>Certify never refactors production code to force tests through. When a critical path lacks a clean interface, Certify logs a design blocker you can resolve cleanly with <a class="guide-link" href="https://ctxswitch.github.io/clarity/" target="_blank" rel="noopener">Clarity →</a></p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <span class="brand-name">certify</span>
+        <span class="footer-meta">MIT License · Open-source test quality skill</span>
+      </div>
+      <div class="footer-links">
+        <a href="./install/">Agent Installation</a>
+        <a href="./prompts/agent-setup.md">agent-setup.md</a>
+        <a href="https://ctxswitch.github.io/clarity/" target="_blank" rel="noopener">Clarity</a>
+        <a href="https://github.com/ctxswitch/certify" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="./app.js?v=20261225a" defer></script>
+</body>
+</html>

@@ -1,0 +1,55 @@
+---
+name: certify
+version: 0.1.0
+description: >-
+  Stateful test-suite auditing, coverage-gated pruning, and behavioral proof
+  for AI coding agents. Use when the user asks for a test audit, test diff
+  review, pruning redundant or pedantic tests, consolidating overlapping test
+  fixtures, strengthening weak or implementation-coupled assertions, stabilizing
+  flaky tests, closing critical coverage gaps, or configuring test baselines.
+---
+
+`certify` treats a test suite as a set of behavioral claims owned by the repository—auditing coverage and functionality together, pruning redundant and pedantic noise without dropping coverage, strengthening weak or mock-heavy assertions, eliminating flakiness, and tracking findings across sessions.
+
+Core principles:
+- **Every test protects a distinct local claim.** Test count is not safety. Keep tests that prove locally owned behavior, error contracts, or external boundary translation; delete tests that prove nothing new or only test a third-party dependency.
+- **Coverage is a gate and a locator, not a goal.** Zero per-file coverage drop is required before pruning or consolidating, and uncovered clusters locate candidate gaps—but only critical locally owned behavior justifies a new test.
+- **Separate reduction from addition.** Never add new gap tests or refactor production code during a `prune` or `consolidate` pass—new coverage conceals coverage accidentally lost by deletions.
+- **Fresh eyes for judgment.** Never let the context that just wrote tests be their only reviewer; isolate `review` and `audit` in a fresh read-only sub-agent.
+- **Never refactor production code.** If a critical behavior cannot be tested through a stable interface without mocking internals, record it as a production design finding rather than papering over it with mocks or editing production code mid-run.
+- **Two files of project state.** `.certify/config.json` stores canonical test/coverage commands, suites, and waivers; `.certify/ledger.json` tracks open, fixed, and waived findings (`T<n>`).
+
+## Setup
+
+Run `<skill-dir>/scripts/certify context` once per session from the project root, where `<skill-dir>` is the directory containing this `SKILL.md`. Do not rerun it unless `.certify/config.json` was just created.
+
+## Commands
+
+| Category | Command | Purpose | Playbook |
+|---|---|---|---|
+| **Setup** | `init` | Day-1 setup: discover test suites, test/coverage commands & report format → write `.certify/config.json` & `.certify/ledger.json` | [reference/init.md](reference/init.md) |
+| | `sync` | Update `.certify/config.json` when suites, paths, or test/coverage commands change while preserving waivers | [reference/sync.md](reference/sync.md) |
+| | `doctor` | Diagnose & repair dead globs, broken commands, unused waivers, orphaned ledger entries & leftover run caches | [reference/doctor.md](reference/doctor.md) |
+| **Evaluate** | `review [diff]` | Fast isolated diff review of branch/uncommitted test changes and missing contract tests on new critical paths | [reference/review.md](reference/review.md) |
+| | `audit [target]` | Full isolated test-suite audit: coverage baseline, claim-by-claim inventory, assertion/flakiness inspection & critical gaps | [reference/audit.md](reference/audit.md) |
+| **Act** | `prune [target\|IDs]` | Delete exact duplicates, pedantic permutations, dependency-only & zero-assertion tests under a strict zero-regression coverage gate | [reference/prune.md](reference/prune.md) |
+| | `consolidate [target\|IDs]` | Merge overlapping cases and duplicated heavy fixtures into parameterized or shared-fixture tests with zero coverage drop | [reference/consolidate.md](reference/consolidate.md) |
+| | `strengthen [target\|IDs]` | Replace weak/vacuous checks, tautological mocks & implementation-coupled assertions with observable contract checks for the same claim | [reference/strengthen.md](reference/strengthen.md) |
+| | `stabilize [target\|IDs]` | Eliminate sleeps, wall-clock/timezone assumptions, hardcoded ports, shared mutable state & test-order dependence | [reference/stabilize.md](reference/stabilize.md) |
+| | `cover [target\|IDs]` | From a clean baseline, add focused behavior tests for critical uncovered paths and prove the predicted coverage gain | [reference/cover.md](reference/cover.md) |
+| | `waive <ID> "<reason>"` | Record a narrow, user-confirmed exception in `.certify/config.json` | [reference/waive.md](reference/waive.md) |
+
+## Routing
+
+- **No argument:** inspect `certify context` output and recommend the single highest-value next action (`init` if no `.certify/config.json`, `review diff` if branch/uncommitted changes exist, the matching command for the top open `P0`/`P1` ledger finding, or `audit` on an established repo with no open findings). Never auto-run a command without asking.
+- **Explicit or implied command:** load its playbook from `reference/` and follow it strictly.
+- **Missing `.certify/config.json`:** offer `init` first so canonical test and coverage commands are explicit. For a quick one-off `review` or `audit`, proceed using `certify discover` if the user prefers and note any missing coverage tooling.
+
+## Hard Invariants
+
+1. **Isolated reviewer:** `review` and `audit` MUST delegate inspection to one fresh read-only sub-agent whenever a sub-agent tool is exposed. Only fall back inline if no sub-agent tool exists, and prefix the report with `⚠️ DEGRADED: inline <command> (no sub-agent tool exposed)`.
+2. **Mechanical coverage non-regression:** `prune`, `consolidate`, `strengthen`, and `stabilize` MUST capture the canonical baseline before editing and verify via `<skill-dir>/scripts/certify coverage compare` (when a supported coverage report exists) that **no file, line, branch, or function metric regressed**. Never average away a loss in one file with a gain elsewhere.
+3. **Never mix reduction with new coverage:** Do not add tests for uncovered paths during `prune` or `consolidate`. Complete reduction against the original baseline first; run `cover` from a fresh post-cleanup baseline.
+4. **Never edit production code:** `certify` edits tests, test helpers, and test fixtures only. Production bugs or untestable designs are logged as findings, never refactored mid-run.
+5. **Deliver before bookkeeping:** `review` and `audit` always present the full report + `1–4` rating + ordered **Recommended Actions** first, persist findings to `.certify/ledger.json`, and close with targeted triage questions last.
+6. **Never stall or prompt-loop:** `<skill-dir>/scripts/certify` is 100% local/offline Node stdlib—run it sandboxed. In `review` and `audit`, run deterministic commands and coverage capture in the main session first, write artifacts to `/tmp/` or `.cache/certify/`, and instruct the sub-agent to use `read_file` **only—never shell commands**.

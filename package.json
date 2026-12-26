@@ -1,0 +1,19 @@
+{
+  "name": "certify",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Stateful test-suite auditing, coverage-gated pruning, and behavioral proof for AI coding agents.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test scripts/tests/certify.test.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ctxswitch/certify.git"
+  },
+  "homepage": "https://ctxswitch.github.io/certify/"
+}

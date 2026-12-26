@@ -1,0 +1,7 @@
+#!/usr/bin/env node
+import { main } from "./certify_cli/cli.mjs";
+
+main().catch((err) => {
+  process.stderr.write(`${err?.message || String(err)}\n`);
+  process.exit(1);
+});

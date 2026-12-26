@@ -1,0 +1,278 @@
+/**
+ * Deterministic test footprint measurement and static reliability/signal heuristics across 13 languages.
+ */
+
+import fs from "node:fs";
+import path from "node:path";
+import { collectTargetFiles, isTestFilePath, languageForFile } from "./files.mjs";
+
+const TEST_CASE_PATTERNS = {
+  rust: [
+    /#\[\s*(?:[\w:]+::)?test(?:\s*\([^)]*\))?\s*\]/g,
+    /#\[\s*rstest(?:\s*\([^)]*\))?\s*\]/g,
+  ],
+  typescript: [
+    /\b(?:test|it)(?:\.(?:only|skip|concurrent|todo|each\([^)]*\)))?\s*\(/g,
+  ],
+  javascript: [
+    /\b(?:test|it)(?:\.(?:only|skip|concurrent|todo|each\([^)]*\)))?\s*\(/g,
+  ],
+  go: [
+    /^\s*func\s+Test\w*\s*\(\s*\w+\s+\*testing\.T\s*\)/gm,
+    /\bt\.Run\s*\(/g,
+  ],
+  python: [
+    /^\s*(?:async\s+)?def\s+test_\w+\s*\(/gm,
+  ],
+  java: [
+    /@(?:Test|ParameterizedTest|RepeatedTest)\b/g,
+  ],
+  kotlin: [
+    /@(?:Test|ParameterizedTest|RepeatedTest)\b/g,
+    /^\s*(?:test|should|it)\s*\(\s*["']/gm,
+  ],
+  csharp: [
+    /\[\s*(?:Fact|Theory|Test|TestMethod|TestCase)\b/g,
+  ],
+  c: [
+    /\b(?:TEST|TEST_F|TEST_P|START_TEST)\s*\(/g,
+    /^\s*static\s+void\s+test_\w+\s*\(/gm,
+    /^\s*void\s+test_\w+\s*\(/gm,
+  ],
+  cpp: [
+    /\b(?:TEST|TEST_F|TEST_P|TYPED_TEST|TEST_CASE|SCENARIO)\s*\(/g,
+  ],
+  ruby: [
+    /^\s*(?:it|specify|example)\s+["']/gm,
+    /^\s*def\s+test_\w+/gm,
+    /^\s*test\s+["']/gm,
+  ],
+  php: [
+    /^\s*(?:public\s+)?function\s+test\w*\s*\(/gm,
+    /#\[\s*Test\s*\]/g,
+    /\b(?:test|it)\s*\(\s*["']/g,
+  ],
+  swift: [
+    /^\s*(?:override\s+)?func\s+test\w*\s*\(/gm,
+    /@Test(?:\s*\([^)]*\))?\b/g,
+  ],
+  zig: [
+    /^\s*test\s+(?:"[^"]*"\s*)?\{/gm,
+  ],
+};
+
+const SLEEP_PATTERN =
+  /\b(?:sleep|usleep|nanosleep|setTimeout|Thread\.sleep|time\.Sleep|time\.sleep|tokio::time::sleep|std::thread::sleep|Task\.Delay)\s*\(/g;
+
+const WALL_CLOCK_PATTERN =
+  /\b(?:Date\.now|new\s+Date\(\)|SystemTime::now|Utc::now|Local::now|time\.Now|datetime\.now|Instant::now|Clock\.system|DateTime\.Now)\b/g;
+
+function countNonEmptyLines(text) {
+  let count = 0;
+  for (const line of text.split(/\r?\n/)) {
+    if (line.trim().length > 0) count += 1;
+  }
+  return count;
+}
+
+function extractInlineRustTestText(text) {
+  const idx = text.search(/#\[\s*cfg\s*\(\s*test\s*\)\s*\]/);
+  if (idx === -1) return null;
+  return text.slice(idx);
+}
+
+function extractInlineZigTestText(text) {
+  const lines = text.split(/\r?\n/);
+  const chunks = [];
+  let inBlock = false;
+  let depth = 0;
+  for (const line of lines) {
+    if (!inBlock && /^\s*test\s+(?:"[^"]*"\s*)?\{/.test(line)) {
+      inBlock = true;
+      depth = 0;
+    }
+    if (inBlock) {
+      chunks.push(line);
+      for (const ch of line) {
+        if (ch === "{") depth += 1;
+        else if (ch === "}") depth -= 1;
+      }
+      if (depth <= 0) inBlock = false;
+    }
+  }
+  return chunks.length > 0 ? chunks.join("\n") : null;
+}
+
+function countMatches(text, patterns) {
+  let total = 0;
+  for (const re of patterns || []) {
+    re.lastIndex = 0;
+    const m = text.match(re);
+    if (m) total += m.length;
+  }
+  return total;
+}
+
+export function analyzeTestFile(repoRoot, relPath) {
+  const language = languageForFile(relPath);
+  if (!language) return null;
+  const abs = path.join(repoRoot, relPath);
+  if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) return null;
+
+  const text = fs.readFileSync(abs, "utf8");
+  const totalLoc = countNonEmptyLines(text);
+  const pathIsTest = isTestFilePath(relPath);
+
+  let testText = null;
+  let kind = "prod";
+
+  if (pathIsTest) {
+    kind = "test_file";
+    testText = text;
+  } else if (language === "rust") {
+    const inline = extractInlineRustTestText(text);
+    if (inline) {
+      kind = "inline_tests";
+      testText = inline;
+    }
+  } else if (language === "zig") {
+    const inline = extractInlineZigTestText(text);
+    if (inline) {
+      kind = "inline_tests";
+      testText = inline;
+    }
+  }
+
+  if (!testText) {
+    return {
+      relPath,
+      language,
+      kind,
+      totalLoc,
+      testLoc: 0,
+      prodLoc: totalLoc,
+      testCases: 0,
+      sleepCalls: 0,
+      wallClockCalls: 0,
+    };
+  }
+
+  const testLoc = kind === "test_file" ? totalLoc : countNonEmptyLines(testText);
+  const prodLoc = kind === "test_file" ? 0 : Math.max(0, totalLoc - testLoc);
+  const testCases = countMatches(testText, TEST_CASE_PATTERNS[language]);
+  const sleepCalls = countMatches(testText, [SLEEP_PATTERN]);
+  const wallClockCalls = countMatches(testText, [WALL_CLOCK_PATTERN]);
+
+  return {
+    relPath,
+    language,
+    kind,
+    totalLoc,
+    testLoc,
+    prodLoc,
+    testCases,
+    sleepCalls,
+    wallClockCalls,
+  };
+}
+
+export function measureFootprint(cfg, opts = {}) {
+  const { files, scope } = collectTargetFiles(cfg, opts);
+  const testFiles = [];
+  const inlineTestFiles = [];
+  const prodFiles = [];
+  const byLanguage = {};
+  const bySuite = {};
+  const reliabilitySignals = [];
+
+  let totalTestLoc = 0;
+  let totalProdLoc = 0;
+  let totalCases = 0;
+
+  for (const rel of files) {
+    const info = analyzeTestFile(cfg.repoRoot, rel);
+    if (!info) continue;
+
+    const langBucket = (byLanguage[info.language] ??= {
+      test_files: 0,
+      inline_test_files: 0,
+      prod_files: 0,
+      test_cases: 0,
+      test_loc: 0,
+      prod_loc: 0,
+    });
+
+    const suite = cfg.suiteFor(rel);
+    const suiteName = suite ? suite.name : "default";
+    const suiteBucket = (bySuite[suiteName] ??= {
+      test_files: [],
+      inline_test_files: [],
+      prod_files: [],
+      test_cases: 0,
+      test_loc: 0,
+      prod_loc: 0,
+    });
+
+    totalTestLoc += info.testLoc;
+    totalProdLoc += info.prodLoc;
+    totalCases += info.testCases;
+    langBucket.test_loc += info.testLoc;
+    langBucket.prod_loc += info.prodLoc;
+    langBucket.test_cases += info.testCases;
+    suiteBucket.test_loc += info.testLoc;
+    suiteBucket.prod_loc += info.prodLoc;
+    suiteBucket.test_cases += info.testCases;
+
+    if (info.kind === "test_file") {
+      testFiles.push({
+        file: rel,
+        language: info.language,
+        test_cases: info.testCases,
+        test_loc: info.testLoc,
+      });
+      langBucket.test_files += 1;
+      suiteBucket.test_files.push(rel);
+    } else if (info.kind === "inline_tests") {
+      inlineTestFiles.push({
+        file: rel,
+        language: info.language,
+        test_cases: info.testCases,
+        test_loc: info.testLoc,
+        prod_loc: info.prodLoc,
+      });
+      langBucket.inline_test_files += 1;
+      langBucket.prod_files += 1;
+      suiteBucket.inline_test_files.push(rel);
+      suiteBucket.prod_files.push(rel);
+    } else {
+      prodFiles.push(rel);
+      langBucket.prod_files += 1;
+      suiteBucket.prod_files.push(rel);
+    }
+
+    if (info.sleepCalls > 0 || info.wallClockCalls > 0) {
+      reliabilitySignals.push({
+        file: rel,
+        sleep_calls: info.sleepCalls,
+        wall_clock_calls: info.wallClockCalls,
+      });
+    }
+  }
+
+  return {
+    scope,
+    files_scanned: files.length,
+    test_file_count: testFiles.length,
+    inline_test_file_count: inlineTestFiles.length,
+    prod_file_count: prodFiles.length,
+    test_cases: totalCases,
+    test_loc: totalTestLoc,
+    prod_loc: totalProdLoc,
+    test_to_prod_ratio: totalProdLoc > 0 ? Number((totalTestLoc / totalProdLoc).toFixed(2)) : null,
+    by_language: byLanguage,
+    by_suite: bySuite,
+    test_files: testFiles,
+    inline_test_files: inlineTestFiles,
+    reliability_signals: reliabilitySignals,
+  };
+}

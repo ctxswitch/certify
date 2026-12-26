@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Agent Installation — Certify</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'%3E%3Crect x='3.5' y='3.5' width='17' height='17' rx='3.5' stroke='%23f1f5f9' stroke-width='2.2'/%3E%3Cpath d='M8 12.4L10.8 15.2L16.4 9.2' stroke='%232dd4bf' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <meta name="description" content="Install Certify in your AI coding agent with a one-line setup prompt, the Agent Skills CLI, or a git submodule." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Public+Sans:wght@400;500;600&family=Schibsted+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../styles.css?v=20261225a" />
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="../">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect x="3.5" y="3.5" width="17" height="17" rx="3.5" stroke="currentColor" stroke-width="2.1" />
+          <path d="M8 12.4L10.8 15.2L16.4 9.2" stroke="var(--accent-mark)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <span class="brand-name">certify</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="../#gaps">What it catches</a>
+        <a href="../#commands">Commands</a>
+        <a href="../#workflow">Workflow</a>
+        <a href="./" class="active" aria-current="page">Agent Guide</a>
+        <a href="https://ctxswitch.github.io/clarity/" target="_blank" rel="noopener">Clarity ↗</a>
+      </nav>
+
+      <div class="header-actions">
+        <a class="icon-toggle" href="https://github.com/ctxswitch/certify" target="_blank" rel="noopener" aria-label="GitHub repository" title="GitHub">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z" />
+          </svg>
+        </a>
+        <a class="header-cta" href="../">← Overview</a>
+        <button id="mobile-menu-toggle" class="icon-toggle mobile-menu-btn" type="button" aria-expanded="false" aria-controls="mobile-nav" aria-label="Open navigation menu">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <line x1="4" y1="7" x2="20" y2="7" />
+            <line x1="4" y1="12" x2="20" y2="12" />
+            <line x1="4" y1="17" x2="20" y2="17" />
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <nav id="mobile-nav" class="mobile-nav" aria-label="Mobile navigation" hidden>
+      <div class="container mobile-nav-inner">
+        <a href="../">Overview</a>
+        <a href="../#gaps">What it catches</a>
+        <a href="../#commands">Commands</a>
+        <a href="../#workflow">Workflow</a>
+        <a href="#agents">Supported agents</a>
+        <a href="https://github.com/ctxswitch/certify" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </nav>
+  </header>
+
+  <main id="main">
+    <section class="page-hero">
+      <div class="container">
+        <div class="page-hero-head">
+          <h1 class="hero-title">Hand the setup to your agent</h1>
+          <p class="hero-lede">
+            Paste one prompt in your coding agent, or install from your terminal with the Agent Skills CLI. Requires Node.js 18+.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-tinted" id="agent-prompt">
+      <div class="container">
+        <div class="install-grid">
+          <div class="install-intro">
+            <h2 class="section-title">Prompt-style setup</h2>
+            <p class="section-sub">
+              Works in all 7 supported agents—checks Node.js 18+, confirms scope, and never edits application or test code.
+            </p>
+          </div>
+
+          <div class="install-panel">
+            <div class="code-strip">
+              <pre class="code-strip-cmd" id="page-agent-prompt">Set up Certify for me by running this and following the steps it prints: curl -fsSL <span class="code-strip-url">https://<wbr>ctxswitch.github.io/<wbr>certify/<wbr>prompts/<wbr>agent-setup.md</span></pre>
+              <button class="strip-copy copy-trigger" type="button" data-copy-target="page-agent-prompt" data-default-label="Copy prompt">
+                <span class="copy-label">Copy prompt</span>
+              </button>
+            </div>
+
+            <div class="install-foot-row">
+              <button class="quiet-link-btn" id="toggle-prompt-preview" type="button" aria-expanded="false" aria-controls="prompt-preview-box">
+                Inspect exact instructions in agent-setup.md ▾
+              </button>
+              <a class="quiet-link" href="../prompts/agent-setup.md" target="_blank" rel="noopener">Open raw file ↗</a>
+            </div>
+
+            <pre class="preview-drawer" id="prompt-preview-box"># Certify — Agent Installation Protocol
+
+1. Check `node -v` (&gt;= 18).
+2. Confirm scope (`project` or `global`).
+3. Run `npx --yes skills add ctxswitch/certify -p -y --json` (or `-g` for global).
+4. Verify `&lt;skill-dir&gt;/scripts/certify context` exits 0 and offer `/certify init`.</pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="terminal-install">
+      <div class="container">
+        <div class="install-grid">
+          <div class="install-intro">
+            <h2 class="section-title">Terminal &amp; team setup</h2>
+            <p class="section-sub">
+              Install directly from your shell with lockfile-tracked updates, or pin a shared commit across your team with a Git submodule.
+            </p>
+          </div>
+
+          <div class="install-panel">
+            <div class="install-tabs-row">
+              <div class="mini-tabs" role="tablist" aria-label="Terminal install option">
+                <button class="mini-tab active" id="tab-term-npx" role="tab" aria-selected="true" aria-controls="term-install-panel" data-term-tab="npx" type="button">Skills CLI</button>
+                <button class="mini-tab" id="tab-term-submodule" role="tab" aria-selected="false" aria-controls="term-install-panel" tabindex="-1" data-term-tab="submodule" type="button">Git submodule</button>
+              </div>
+            </div>
+
+            <div id="term-install-panel" role="tabpanel" aria-labelledby="tab-term-npx">
+              <div class="code-strip">
+                <pre class="code-strip-cmd" id="term-install-cmd"><span class="code-strip-prefix">$</span>npx skills add ctxswitch/certify</pre>
+                <button class="strip-copy copy-trigger" type="button" data-copy-target="term-install-cmd" data-strip-prefix="true" data-default-label="Copy">
+                  <span class="copy-label">Copy</span>
+                </button>
+              </div>
+              <p class="install-hint" id="term-install-hint">
+                Auto-detects your coding agents, installs into your project or globally with <code>-g</code>, and tracks revisions in <code>skills-lock.json</code>. Update anytime with <code>npx skills update</code>.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-tinted" id="agents">
+      <div class="container">
+        <div class="section-head">
+          <h2 class="section-title">Agents and skill paths</h2>
+          <p class="section-sub">
+            Works natively across 7 coding agents with zero runtime dependencies.
+          </p>
+        </div>
+
+        <div class="table-scroll">
+          <table class="clean-table">
+            <thead>
+              <tr>
+                <th>Coding tool</th>
+                <th>How to invoke</th>
+                <th>Install path</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Claude Code</strong></td>
+                <td><code>/certify &lt;command&gt;</code></td>
+                <td><code>.claude/skills/certify</code></td>
+              </tr>
+              <tr>
+                <td><strong>Antigravity</strong></td>
+                <td><code>/certify</code> or natural request</td>
+                <td><code>.agents/skills/certify</code></td>
+              </tr>
+              <tr>
+                <td><strong>Codex</strong></td>
+                <td><code>$certify &lt;command&gt;</code></td>
+                <td><code>.agents/skills/certify</code></td>
+              </tr>
+              <tr>
+                <td><strong>Cursor</strong></td>
+                <td><code>/certify &lt;command&gt;</code></td>
+                <td><code>.cursor/skills/certify</code></td>
+              </tr>
+              <tr>
+                <td><strong>Gemini CLI</strong></td>
+                <td><code>/certify &lt;command&gt;</code></td>
+                <td><code>.gemini/skills/certify</code></td>
+              </tr>
+              <tr>
+                <td><strong>GitHub Copilot</strong></td>
+                <td><code>/certify &lt;command&gt;</code></td>
+                <td><code>.github/skills/certify</code></td>
+              </tr>
+              <tr>
+                <td><strong>Grok Build</strong></td>
+                <td><code>/certify &lt;command&gt;</code></td>
+                <td><code>.grok/skills/certify</code></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <div class="section-head">
+          <h2 class="section-title">Your first five minutes</h2>
+          <p class="section-sub">
+            Reload your agent once installation finishes, then run these three commands.
+          </p>
+        </div>
+
+        <div class="first-three-grid">
+          <div class="first-three-item">
+            <h3>Configure suites &amp; coverage</h3>
+            <p>Discovers your test suites, canonical test command, and coverage format, then commits <code>.certify/config.json</code>.</p>
+            <div class="inline-cmd">
+              <code>/certify init</code>
+              <button class="quiet-copy copy-trigger" type="button" data-copy-literal="/certify init" data-default-label="Copy" aria-label="Copy /certify init">
+                <span class="copy-label">Copy</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="first-three-item">
+            <h3>Audit your test suite</h3>
+            <p>Captures a coverage baseline, reviews tests claim-by-claim in a fresh context, and ranks findings from <code>1–4</code>.</p>
+            <div class="inline-cmd">
+              <code>/certify audit</code>
+              <button class="quiet-copy copy-trigger" type="button" data-copy-literal="/certify audit" data-default-label="Copy" aria-label="Copy /certify audit">
+                <span class="copy-label">Copy</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="first-three-item">
+            <h3>Review your branch diff</h3>
+            <p>Checks newly added or modified tests for noise, weak assertions, and missing contract tests before you merge.</p>
+            <div class="inline-cmd">
+              <code>/certify review</code>
+              <button class="quiet-copy copy-trigger" type="button" data-copy-literal="/certify review" data-default-label="Copy" aria-label="Copy /certify review">
+                <span class="copy-label">Copy</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <span class="brand-name">certify</span>
+        <span class="footer-meta">MIT License · Open-source test quality skill</span>
+      </div>
+      <div class="footer-links">
+        <a href="../">Overview</a>
+        <a href="../prompts/agent-setup.md">agent-setup.md</a>
+        <a href="https://ctxswitch.github.io/clarity/" target="_blank" rel="noopener">Clarity</a>
+        <a href="https://github.com/ctxswitch/certify" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="../app.js?v=20261225a" defer></script>
+</body>
+</html>
