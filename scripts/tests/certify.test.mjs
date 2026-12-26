@@ -905,17 +905,16 @@ test("classifies shared test scaffolding, detects test sprawl/mega-tests/repeate
       `#[tokio::test]\nasync fn giant_cloud_mock_test() {\n  let _ = TcpListener::bind("127.0.0.1:0");\n${megaRustBody}\n}\n`,
     );
 
-    // Three UI test files repeating vi.mock("@/api/clients") + one with 4 mocks and mid-test unmount()
+    // Three UI test files repeating vi.mock("@/api/clients") + one with 4 mocks
     for (const name of ["A", "B", "C"]) {
       const extraMocks =
         name === "A"
           ? 'vi.mock("@/a", () => ({}));\nvi.mock("@/b", () => ({}));\nvi.mock("@/c", () => ({}));\n'
           : "";
-      const unmountCall = name === "A" ? "  unmount();\n" : "";
       writeFile(
         dir,
         `ui/src/features/${name}.test.tsx`,
-        `vi.mock("@/api/clients", () => ({}));\n${extraMocks}it("renders ${name}", () => {\n${unmountCall}  expect(1).toBe(1);\n});\n`,
+        `vi.mock("@/api/clients", () => ({}));\n${extraMocks}it("renders ${name}", () => {\n  expect(1).toBe(1);\n});\n`,
       );
     }
 
@@ -947,7 +946,7 @@ test("classifies shared test scaffolding, detects test sprawl/mega-tests/repeate
     // Content-based signals: cohesive large file & pure inline unit tests are NOT flagged on LOC alone
     const byFile = new Map(fp.sprawl_signals.map((s) => [s.file, s]));
     assert.equal(byFile.has("crates/cache/tests/clean_large.rs"), false);
-    assert.equal(byFile.get("crates/server/src/pure_math.rs")?.inline_integration_server, undefined);
+    assert.equal(byFile.get("crates/server/src/pure_math.rs")?.inline_integration_harness, undefined);
 
     const storeSig = byFile.get("crates/cache/tests/store_contract.rs");
     assert.equal("oversized_test_file" in storeSig, false);
@@ -955,12 +954,11 @@ test("classifies shared test scaffolding, detects test sprawl/mega-tests/repeate
     assert.equal(storeSig.inline_mock_servers, 1);
 
     const driverSig = byFile.get("crates/server/src/driver.rs");
-    assert.equal(driverSig.inline_integration_server, true);
+    assert.equal(driverSig.inline_integration_harness, true);
     assert.equal(driverSig.inline_mock_servers, 2);
 
     const uiASig = byFile.get("ui/src/features/A.test.tsx");
     assert.equal(uiASig.module_mocks, 4);
-    assert.equal(uiASig.mid_test_unmounts, 1);
 
     assert.equal(byFile.get("pkg/big_test.go").long_tests[0].name, "TestHuge");
     assert.equal(byFile.get("tests/test_big.py").long_tests[0].name, "test_huge");

@@ -24,8 +24,6 @@ const MODULE_MOCK_PATTERNS = [
   /@(?:mock\.)?patch\s*\(\s*["']([^"']+)["']/g,
 ];
 
-const MID_TEST_UNMOUNT_PATTERN = /\bunmount\s*\(\s*\)/g;
-
 const HARNESS_TYPE_RE =
   /\b(?:struct|class|interface)\s+((?:Mock|Fake|Stub|Test)[A-Za-z0-9_]*|[A-Za-z0-9_]*(?:Harness|Fixture|MockServer|FakeServer|MockClient|FakeClient|TestServer|TestClient))\b/g;
 
@@ -225,18 +223,16 @@ export function analyzeTestSprawl({ relPath, language, kind, testText, testLoc }
   const inlineMockServers = countPatternMatches(testText, INLINE_SERVER_PATTERNS);
   const moduleMockTargets = extractModuleMockTargets(testText);
   const harnessSymbols = extractHarnessSymbols(testText);
-  const midTestUnmounts = countPatternMatches(testText, [MID_TEST_UNMOUNT_PATTERN]);
 
-  const inlineIntegrationServer = kind === "inline_tests" && inlineMockServers > 0;
+  const inlineIntegrationHarness = kind === "inline_tests" && inlineMockServers > 0;
   const heavyMocking = moduleMockTargets.length >= 4;
 
   const hasSignal =
-    inlineIntegrationServer ||
+    inlineIntegrationHarness ||
     longTests.length > 0 ||
     tableCandidates.length > 0 ||
     inlineMockServers > 0 ||
-    heavyMocking ||
-    midTestUnmounts > 0;
+    heavyMocking;
 
   if (!hasSignal) {
     return { signal: null, moduleMockTargets, harnessSymbols };
@@ -247,12 +243,11 @@ export function analyzeTestSprawl({ relPath, language, kind, testText, testLoc }
     kind,
     test_loc: testLoc,
   };
-  if (inlineIntegrationServer) signal.inline_integration_server = true;
+  if (inlineIntegrationHarness) signal.inline_integration_harness = true;
   if (longTests.length > 0) signal.long_tests = longTests;
   if (tableCandidates.length > 0) signal.table_driven_candidates = tableCandidates;
   if (inlineMockServers > 0) signal.inline_mock_servers = inlineMockServers;
   if (moduleMockTargets.length > 0) signal.module_mocks = moduleMockTargets.length;
-  if (midTestUnmounts > 0) signal.mid_test_unmounts = midTestUnmounts;
 
   return { signal, moduleMockTargets, harnessSymbols };
 }

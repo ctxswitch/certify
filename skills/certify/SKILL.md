@@ -1,6 +1,6 @@
 ---
 name: certify
-version: 0.1.7
+version: 0.1.8
 description: >-
   Stateful test-suite auditing, coverage-gated pruning, and behavioral proof
   for AI coding agents. Use when the user asks for a test audit, PR or diff
@@ -52,6 +52,6 @@ Run `<skill-dir>/scripts/certify context` once per session from the project root
 2. **Mechanical coverage non-regression:** `prune`, `consolidate`, `tighten`, `isolate`, and `harden` MUST capture the canonical baseline before editing and verify via `<skill-dir>/scripts/certify coverage compare` (when a supported coverage report exists) that **no file, line, branch, or function metric regressed**. Never average away a loss in one file with a gain elsewhere.
 3. **Never mix reduction with new coverage:** Do not add tests for uncovered paths during `prune` or `consolidate`. Complete reduction against the original baseline first; run `cover` from a fresh post-cleanup baseline.
 4. **Never edit production code:** `certify` edits tests, test helpers, and test fixtures only (verify `prod_files_changed` is empty via `certify diff --json`). Production bugs or untestable designs are logged as findings, never refactored mid-run.
-5. **Reuse existing scaffolding, favor table-driven variants & judge by content:** Before writing new helpers or fakes, inspect `existing_scaffolding` and `duplicated_harnesses` from `certify footprint`; never duplicate `setup()`/`Mock*`/`Fake*` harnesses or hand-roll fake third-party protocol servers to chase coverage; use table-driven/parameterized tests for repetitive input/error variants instead of copy-pasted one-off test functions; avoid kitchen-sink multi-contract tests, and never split cohesive test files purely on line count.
+5. **Reuse shared scaffolding, favor table-driven variants & judge by content:** Inspect `existing_scaffolding` and `duplicated_harnesses` before writing helpers or fakes; avoid building elaborate fake third-party services to chase coverage; use idiomatic table-driven / parameterized tests for repetitive variants; keep each test focused on one coherent contract for clear failure localization, and never split cohesive test files purely on line count.
 6. **Deliver before bookkeeping:** `audit` always presents the full report + `1–4` rating + ordered **Recommended Actions** first, persists findings to `.certify/ledger.json`, and closes with targeted triage questions last.
 7. **Never stall or prompt-loop:** `<skill-dir>/scripts/certify` is 100% local/offline Node stdlib—run it sandboxed. In `audit`, run deterministic commands and coverage capture in the main session first, write artifacts to `/tmp/` or `.cache/certify/`, and instruct the sub-agent to use `read_file` **only—never shell commands**.
