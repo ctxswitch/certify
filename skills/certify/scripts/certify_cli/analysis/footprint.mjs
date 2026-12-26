@@ -1,10 +1,11 @@
 /**
- * Deterministic 13-language test footprint, repo-wide scaffolding symbol inventory,
- * and directional reliability / structure / redeclaration / mock signals.
+ * Deterministic 13-language test footprint, repo-wide scaffolding inventory,
+ * and unified 5-node / 6-edge Test Relationship Graph projection.
  */
 
 import fs from "node:fs";
 import path from "node:path";
+import { extractSpannedSymbols } from "./extract.mjs";
 import {
   collectTargetFiles,
   isGeneratedCode,
@@ -16,14 +17,6 @@ import {
   walkRepoFiles,
 } from "./files.mjs";
 import { buildOrUpdateTestGraph, projectTestGraph } from "./graph.mjs";
-import { scanReliabilitySignals } from "./reliability.mjs";
-import {
-  aggregateDoubleSignals,
-  aggregateRedeclaredHelpers,
-  extractDeclaredSymbols,
-  extractTestDoubleTargets,
-} from "./scaffolding.mjs";
-import { scanStructureSignals } from "./spans.mjs";
 
 const TEST_CASE_PATTERNS = {
   rust: [
@@ -69,6 +62,10 @@ function countMatches(text, patterns) {
     if (m) total += m.length;
   }
   return total;
+}
+
+function symbolNamesFromText(text, language) {
+  return [...new Set(extractSpannedSymbols(text, language).map((s) => s.name))].sort();
 }
 
 export function analyzeTestFile(repoRoot, relPath, cfg = null) {
@@ -117,8 +114,12 @@ export function analyzeTestFile(repoRoot, relPath, cfg = null) {
 
   if (pathIsTest) {
     const cases = countMatches(text, TEST_CASE_PATTERNS[language]);
-    // Go `*_test.go` files with 0 Test* functions are package-private fixtures/mocks/helpers
-    if (language === "go" && cases === 0 && !/\bfunc\s+TestMain\s*\(/.test(text) && extractDeclaredSymbols(text, language).length > 0) {
+    if (
+      language === "go" &&
+      cases === 0 &&
+      !/\bfunc\s+TestMain\s*\(/.test(text) &&
+      extractSpannedSymbols(text, language).length > 0
+    ) {
       return {
         relPath,
         language,
@@ -181,7 +182,7 @@ function buildScaffoldingEntry(info) {
     file: info.relPath,
     language: info.language,
     loc: info.totalLoc,
-    symbols: info.generated ? [] : extractDeclaredSymbols(info.testText, info.language).slice(0, 30),
+    symbols: info.generated ? [] : symbolNamesFromText(info.testText, info.language).slice(0, 30),
   };
 }
 
@@ -202,10 +203,6 @@ export function measureFootprint(cfg, opts = {}) {
   const inlineTestFiles = [];
   const testHelperFiles = [];
   const prodFiles = [];
-  const reliabilitySignals = [];
-  const structureSignals = [];
-  const testFileSymbolsByFile = new Map();
-  const doubleTargetsByFile = new Map();
   const byLanguage = {};
   const bySuite = {};
 
@@ -213,101 +210,156 @@ export function measureFootprint(cfg, opts = {}) {
   let totalProdLoc = 0;
   let totalCases = 0;
 
-  for (const rel of files) {
-    const info = analyzeTestFile(cfg.repoRoot, rel, cfg);
-    if (!info) continue;
+  let testGraph = null;
+  let existingScaffolding;
 
-    const langBucket = (byLanguage[info.language] ??= {
-      test_files: 0,
-      inline_test_files: 0,
-      test_helper_files: 0,
-      prod_files: 0,
-      test_cases: 0,
-      test_loc: 0,
-      prod_loc: 0,
+  if (opts.includeGraph !== false) {
+    // Single-pass via incremental SHA-256 graph cache (no duplicate file-level re-parsing)
+    const graph = buildOrUpdateTestGraph(cfg, { persist: Boolean(opts.saveGraph) });
+    testGraph = projectTestGraph(graph, files, {
+      includeAnnotated: Boolean(opts.includeAnnotated),
+      hasCoverage: Boolean(opts.hasCoverage),
+      coverage: opts.coverage || null,
     });
 
-    const suite = cfg.suiteFor(rel);
-    const suiteName = suite ? suite.name : "default";
-    const suiteBucket = (bySuite[suiteName] ??= {
-      test_files: [],
-      inline_test_files: [],
-      test_helper_files: [],
-      prod_files: [],
-      test_cases: 0,
-      test_loc: 0,
-      prod_loc: 0,
-    });
+    for (const rel of files) {
+      const node = graph.files[rel];
+      if (!node) continue;
+      const langBucket = (byLanguage[node.language] ??= {
+        test_files: 0,
+        inline_test_files: 0,
+        test_helper_files: 0,
+        prod_files: 0,
+        test_cases: 0,
+        test_loc: 0,
+        prod_loc: 0,
+      });
+      const suite = cfg.suiteFor(rel);
+      const suiteName = suite ? suite.name : "default";
+      const suiteBucket = (bySuite[suiteName] ??= {
+        test_files: [],
+        inline_test_files: [],
+        test_helper_files: [],
+        prod_files: [],
+        test_cases: 0,
+        test_loc: 0,
+        prod_loc: 0,
+      });
 
-    totalTestLoc += info.testLoc;
-    totalProdLoc += info.prodLoc;
-    totalCases += info.testCases;
-    langBucket.test_loc += info.testLoc;
-    langBucket.prod_loc += info.prodLoc;
-    langBucket.test_cases += info.testCases;
-    suiteBucket.test_loc += info.testLoc;
-    suiteBucket.prod_loc += info.prodLoc;
-    suiteBucket.test_cases += info.testCases;
+      const tcCount = node.case_count ?? (node.test_cases || []).length;
+      const tLoc = node.test_loc || 0;
+      const pLoc = node.prod_loc || 0;
+      totalTestLoc += tLoc;
+      totalProdLoc += pLoc;
+      totalCases += tcCount;
+      langBucket.test_loc += tLoc;
+      langBucket.prod_loc += pLoc;
+      langBucket.test_cases += tcCount;
+      suiteBucket.test_loc += tLoc;
+      suiteBucket.prod_loc += pLoc;
+      suiteBucket.test_cases += tcCount;
 
-    if (info.kind === "test_helper") {
-      testHelperFiles.push(buildScaffoldingEntry(info));
-      langBucket.test_helper_files += 1;
-      suiteBucket.test_helper_files.push(rel);
-      continue;
+      if (node.kind === "test_helper") {
+        langBucket.test_helper_files += 1;
+        suiteBucket.test_helper_files.push(rel);
+      } else if (node.kind === "test_file") {
+        testFiles.push({ file: rel, language: node.language, test_cases: tcCount, test_loc: tLoc });
+        langBucket.test_files += 1;
+        suiteBucket.test_files.push(rel);
+      } else if (node.kind === "inline_tests") {
+        inlineTestFiles.push({ file: rel, language: node.language, test_cases: tcCount, test_loc: tLoc, prod_loc: pLoc });
+        langBucket.inline_test_files += 1;
+        langBucket.prod_files += 1;
+        suiteBucket.inline_test_files.push(rel);
+        suiteBucket.prod_files.push(rel);
+      } else {
+        prodFiles.push(rel);
+        langBucket.prod_files += 1;
+        suiteBucket.prod_files.push(rel);
+      }
     }
 
-    if (info.kind === "test_file" || info.kind === "inline_tests") {
-      const relSig = scanReliabilitySignals(rel, info.testText, info.language);
-      if (relSig) reliabilitySignals.push(relSig);
+    existingScaffolding = Object.entries(graph.files)
+      .filter(([, node]) => node.kind === "test_helper" && !node.generated && !node.package_private)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([file, node]) => ({
+        file,
+        language: node.language,
+        loc: node.test_loc,
+        symbols: [...new Set((node.fixtures || []).map((f) => f.name))].sort().slice(0, 30),
+      }));
+  } else {
+    for (const rel of files) {
+      const info = analyzeTestFile(cfg.repoRoot, rel, cfg);
+      if (!info) continue;
 
-      const structSig = scanStructureSignals(rel, info.testText, info.language, info.kind);
-      if (structSig) structureSignals.push(structSig);
+      const langBucket = (byLanguage[info.language] ??= {
+        test_files: 0,
+        inline_test_files: 0,
+        test_helper_files: 0,
+        prod_files: 0,
+        test_cases: 0,
+        test_loc: 0,
+        prod_loc: 0,
+      });
 
-      if (!info.generated) {
-        const declared = extractDeclaredSymbols(info.testText, info.language);
-        if (declared.length > 0) testFileSymbolsByFile.set(rel, declared);
+      const suite = cfg.suiteFor(rel);
+      const suiteName = suite ? suite.name : "default";
+      const suiteBucket = (bySuite[suiteName] ??= {
+        test_files: [],
+        inline_test_files: [],
+        test_helper_files: [],
+        prod_files: [],
+        test_cases: 0,
+        test_loc: 0,
+        prod_loc: 0,
+      });
+
+      totalTestLoc += info.testLoc;
+      totalProdLoc += info.prodLoc;
+      totalCases += info.testCases;
+      langBucket.test_loc += info.testLoc;
+      langBucket.prod_loc += info.prodLoc;
+      langBucket.test_cases += info.testCases;
+      suiteBucket.test_loc += info.testLoc;
+      suiteBucket.prod_loc += info.prodLoc;
+      suiteBucket.test_cases += info.testCases;
+
+      if (info.kind === "test_helper") {
+        if (!info.generated) testHelperFiles.push(buildScaffoldingEntry(info));
+        langBucket.test_helper_files += 1;
+        suiteBucket.test_helper_files.push(rel);
+        continue;
       }
 
-      const doubles = extractTestDoubleTargets(info.testText, info.language);
-      if (doubles.length > 0) doubleTargetsByFile.set(rel, doubles);
+      if (info.kind === "test_file") {
+        testFiles.push({
+          file: rel,
+          language: info.language,
+          test_cases: info.testCases,
+          test_loc: info.testLoc,
+        });
+        langBucket.test_files += 1;
+        suiteBucket.test_files.push(rel);
+      } else if (info.kind === "inline_tests") {
+        inlineTestFiles.push({
+          file: rel,
+          language: info.language,
+          test_cases: info.testCases,
+          test_loc: info.testLoc,
+          prod_loc: info.prodLoc,
+        });
+        langBucket.inline_test_files += 1;
+        langBucket.prod_files += 1;
+        suiteBucket.inline_test_files.push(rel);
+        suiteBucket.prod_files.push(rel);
+      } else {
+        prodFiles.push(rel);
+        langBucket.prod_files += 1;
+        suiteBucket.prod_files.push(rel);
+      }
     }
-
-    if (info.kind === "test_file") {
-      testFiles.push({
-        file: rel,
-        language: info.language,
-        test_cases: info.testCases,
-        test_loc: info.testLoc,
-      });
-      langBucket.test_files += 1;
-      suiteBucket.test_files.push(rel);
-    } else if (info.kind === "inline_tests") {
-      inlineTestFiles.push({
-        file: rel,
-        language: info.language,
-        test_cases: info.testCases,
-        test_loc: info.testLoc,
-        prod_loc: info.prodLoc,
-      });
-      langBucket.inline_test_files += 1;
-      langBucket.prod_files += 1;
-      suiteBucket.inline_test_files.push(rel);
-      suiteBucket.prod_files.push(rel);
-    } else {
-      prodFiles.push(rel);
-      langBucket.prod_files += 1;
-      suiteBucket.prod_files.push(rel);
-    }
-  }
-
-  const existingScaffolding = scope === "all" ? testHelperFiles : collectRepoScaffolding(cfg);
-  const redeclaredHelpers = aggregateRedeclaredHelpers(existingScaffolding, testFileSymbolsByFile);
-  const mockSignals = aggregateDoubleSignals(doubleTargetsByFile);
-
-  let testGraph = null;
-  if (opts.includeGraph !== false) {
-    const graph = buildOrUpdateTestGraph(cfg, { persist: Boolean(opts.saveGraph) });
-    testGraph = projectTestGraph(graph, files);
+    existingScaffolding = scope === "all" ? testHelperFiles : collectRepoScaffolding(cfg);
   }
 
   const out = {
@@ -315,7 +367,7 @@ export function measureFootprint(cfg, opts = {}) {
     files_scanned: files.length,
     test_file_count: testFiles.length,
     inline_test_file_count: inlineTestFiles.length,
-    test_helper_file_count: testHelperFiles.length,
+    test_helper_file_count: Object.values(byLanguage).reduce((sum, b) => sum + b.test_helper_files, 0),
     prod_file_count: prodFiles.length,
     test_cases: totalCases,
     test_loc: totalTestLoc,
@@ -326,10 +378,6 @@ export function measureFootprint(cfg, opts = {}) {
     test_files: testFiles,
     inline_test_files: inlineTestFiles,
     existing_scaffolding: existingScaffolding,
-    reliability_signals: reliabilitySignals.sort((a, b) => a.file.localeCompare(b.file)),
-    structure_signals: structureSignals.sort((a, b) => a.file.localeCompare(b.file)),
-    redeclared_helpers: redeclaredHelpers,
-    mock_signals: mockSignals,
   };
   if (testGraph) out.test_graph = testGraph;
   return out;

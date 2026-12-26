@@ -5,6 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { globMatch, loadConfig, normalizeRelPath } from "./core/config.mjs";
+import { annotateSignal } from "./core/graph_store.mjs";
 import { addFindings, listFindings, openSummary, updateFinding } from "./core/ledger.mjs";
 import { computeScore } from "./core/scoring.mjs";
 import { collectGitDiff, gitChangedFiles, isTestFilePath, isTestHelperPath, SKIP_DIRS } from "./analysis/files.mjs";
@@ -14,7 +15,7 @@ import { runDoctor } from "./analysis/doctor.mjs";
 import { parseCoverageFile } from "./coverage/parsers.mjs";
 import { compareCoverage, filterCoverageReport, summarizeCoverage, uncoveredClusters } from "./coverage/compare.mjs";
 
-const BOOLEAN_FLAGS = new Set(["json", "diff", "all", "help"]);
+const BOOLEAN_FLAGS = new Set(["json", "diff", "all", "help", "include-annotated", "save-graph", "has-coverage"]);
 
 function parseArgs(argv) {
   const flags = {};
@@ -74,7 +75,11 @@ function resolveGlobArtifact(cfg, pattern) {
 }
 
 function resolveCoveragePath(cfg, explicitPath) {
-  if (explicitPath) return path.resolve(explicitPath);
+  if (explicitPath) {
+    if (path.isAbsolute(explicitPath)) return explicitPath;
+    const inRoot = path.resolve(cfg.repoRoot, explicitPath);
+    return fs.existsSync(inRoot) ? inRoot : path.resolve(explicitPath);
+  }
   if (!cfg.coverageArtifact) return null;
   if (cfg.coverageArtifact.includes("*") || cfg.coverageArtifact.includes("?")) {
     const resolved = resolveGlobArtifact(cfg, cfg.coverageArtifact);
@@ -128,22 +133,37 @@ function cmdDiscover(cfg, flags) {
 }
 
 function cmdFootprint(cfg, positionals, flags) {
+  let coverage = null;
+  if (typeof flags.coverage === "string" && flags.coverage.trim()) {
+    const covPath = resolveCoveragePath(cfg, flags.coverage);
+    if (!covPath) throw new Error(`Coverage artifact not found: ${flags.coverage}`);
+    const format = typeof flags.format === "string" ? flags.format : cfg.coverageFormat || "auto";
+    coverage = filterCoverageReport(parseCoverageFile(covPath, { format, repoRoot: cfg.repoRoot }), (f) =>
+      isProductionCoverageFile(cfg, f),
+    );
+  }
   const res = measureFootprint(cfg, {
     targets: positionals,
     useDiff: Boolean(flags.diff),
     scanAll: Boolean(flags.all) || positionals.length === 0,
     baseBranch: typeof flags.base === "string" ? flags.base : null,
     saveGraph: Boolean(flags["save-graph"]),
+    includeAnnotated: Boolean(flags["include-annotated"]),
+    hasCoverage: Boolean(flags["has-coverage"]) || Boolean(coverage),
+    coverage,
   });
   if (flags.json) return outJson(res);
   const g = res.test_graph;
+  const annNote = g && g.summary.annotated_benign > 0 ? ` (${g.summary.annotated_benign} annotated benign hidden)` : "";
+  const reachNote = g?.coverage_overlay
+    ? `${g.leads.reachability.uncovered_prod_files.length} uncovered files, ${g.leads.reachability.uncovered_prod_symbols.length} uncovered symbols (runtime ${g.coverage_overlay.line_pct ?? "n/a"}%)`
+    : `${g?.leads.reachability.untested_prod_files.length ?? 0} untested files, ${g?.leads.reachability.uncalled_prod_symbols.length ?? 0} uncalled symbols`;
   const graphLine = g
-    ? `Graph: ${g.summary.total_edges} edges | ${g.duplicate_interface_mocks.length} duplicate mock interface(s) | ${g.multi_module_tests.length} multi-module test(s) | ${g.overlapping_tests.length} overlapping pair(s) | ${g.zero_assertion_tests.length} zero-assertion test(s)\n`
+    ? `Graph (v${g.schema}): ${g.summary.edges.total} edges${annNote} | verification: ${g.leads.verification.zero_verification_tests.length} zero-assert, ${g.leads.verification.interaction_heavy_tests.length} interaction-heavy, ${g.leads.verification.sparse_verification_outliers.length} sparse | isolation/doubles: ${g.leads.isolation_and_doubles.duplicate_interface_doubles.length} dup-iface, ${g.leads.isolation_and_doubles.repeated_module_doubles.length} repeated-mod, ${g.leads.isolation_and_doubles.unreached_doubles.length} unreached-double, ${g.leads.isolation_and_doubles.unreset_shared_state.length} unreset-state, ${g.leads.isolation_and_doubles.unpaired_env_mutations.length} unpaired-env, ${g.leads.isolation_and_doubles.resource_exposures.length} resource | fixtures/scope: ${g.leads.fixtures_and_scope.logic_fixture_outliers.length} logic-fixture, ${g.leads.fixtures_and_scope.scope_outliers.length} scope, ${g.leads.fixtures_and_scope.table_driven_candidates.length} table-driven | reachability: ${reachNote}\n`
     : "";
   process.stdout.write(
     `Scope: ${res.scope}\n` +
       `Test files: ${res.test_file_count} (+${res.inline_test_file_count} inline, ${res.existing_scaffolding.length} shared helper(s)) | Cases: ${res.test_cases} | Test LOC: ${res.test_loc} | Prod LOC: ${res.prod_loc}\n` +
-      `Signals (directional): ${res.reliability_signals.length} reliability | ${res.structure_signals.length} structure | ${res.redeclared_helpers.length} redeclared helper(s) | ${res.mock_signals.repeated_doubles.length} repeated mock target(s)\n` +
       graphLine,
   );
 }
@@ -255,8 +275,25 @@ function cmdLedger(cfg, positionals, flags) {
     const raw = JSON.parse(fs.readFileSync(file, "utf8"));
     const items = Array.isArray(raw) ? raw : raw.findings || [];
     const res = addFindings(cfg, items, { source: typeof flags.source === "string" ? flags.source : "audit" });
+    const dismissed = !Array.isArray(raw) && Array.isArray(raw.dismissed_signals) ? raw.dismissed_signals : [];
+    const annotated = [];
+    for (const d of dismissed) {
+      if (!d || typeof d !== "object") continue;
+      const key = d.signal_key || d.key;
+      if (!key) continue;
+      annotated.push(
+        annotateSignal(cfg, {
+          key,
+          files: Array.isArray(d.files) ? d.files : d.file ? [d.file] : [],
+          verdict: d.verdict || "benign",
+          note: d.note || d.reason || "",
+        }),
+      );
+    }
+    if (annotated.length > 0) res.annotated_signals = annotated;
     if (flags.json) return outJson(res);
-    process.stdout.write(`Added ${res.added.length}, updated ${res.updated.length}, open=${res.total_open}\n`);
+    const annText = annotated.length > 0 ? `, annotated=${annotated.length}` : "";
+    process.stdout.write(`Added ${res.added.length}, updated ${res.updated.length}, open=${res.total_open}${annText}\n`);
     return;
   }
   if (sub === "update") {

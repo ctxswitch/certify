@@ -1,13 +1,13 @@
 /**
- * Persistence layer for .certify/graph.json (cached incremental 13-language test relationship graph).
- * Owned by cli-core to preserve the single-state-owner boundary.
+ * Persistence layer for .certify/graph.json (cached incremental 13-language test relationship graph
+ * plus hash-pinned signal annotations). Owned by cli-core to preserve the single-state-owner boundary.
  */
 
 import fs from "node:fs";
 import path from "node:path";
-import { writeJsonAtomic } from "./config.mjs";
+import { normalizeRelPath, writeJsonAtomic } from "./config.mjs";
 
-export const GRAPH_SCHEMA = 2;
+export const GRAPH_SCHEMA = 9;
 
 export function graphPath(cfg) {
   return path.join(cfg.repoRoot, ".certify", "graph.json");
@@ -19,6 +19,7 @@ export function loadGraph(cfg) {
   try {
     const raw = JSON.parse(fs.readFileSync(gp, "utf8"));
     if (!raw || raw.schema !== GRAPH_SCHEMA || typeof raw.files !== "object") return null;
+    if (!raw.annotations || typeof raw.annotations !== "object") raw.annotations = {};
     return raw;
   } catch {
     return null;
@@ -30,7 +31,48 @@ export function saveGraph(cfg, graph) {
   writeJsonAtomic(gp, {
     schema: GRAPH_SCHEMA,
     updated_at: new Date().toISOString(),
+    annotations: {},
     ...graph,
   });
   return gp;
+}
+
+export function isAnnotationFresh(annotation, graphFiles) {
+  if (!annotation || !annotation.files || typeof annotation.files !== "object") return false;
+  const entries = Object.entries(annotation.files);
+  if (entries.length === 0) return false;
+  for (const [rel, expectedHash] of entries) {
+    if (!graphFiles?.[rel] || graphFiles[rel].hash !== expectedHash) return false;
+  }
+  return true;
+}
+
+export function annotateSignal(cfg, { key, files = [], verdict = "benign", note = "" }) {
+  if (!key || typeof key !== "string") throw new Error("Signal key is required");
+  const graph = loadGraph(cfg);
+  if (!graph) throw new Error("No .certify/graph.json found. Run `certify footprint --all --save-graph` first.");
+  const normalizedFiles = [...new Set(files.map((f) => normalizeRelPath(f)).filter(Boolean))];
+  if (normalizedFiles.length === 0) {
+    // Infer file path from `<kind>:<file>` or `<kind>:<file>:<symbol>` when possible
+    const parts = key.split(":");
+    if (parts.length >= 2 && graph.files[parts[1]]) normalizedFiles.push(parts[1]);
+  }
+  if (normalizedFiles.length === 0) {
+    throw new Error(`Could not infer file from signal key "${key}"; pass --file <path>`);
+  }
+  const fileHashes = {};
+  for (const rel of normalizedFiles) {
+    if (!graph.files[rel]) throw new Error(`File "${rel}" is not indexed in .certify/graph.json`);
+    fileHashes[rel] = graph.files[rel].hash;
+  }
+  const cleanVerdict = verdict === "expected" ? "expected" : "benign";
+  const entry = {
+    verdict: cleanVerdict,
+    note: String(note || "").trim(),
+    files: fileHashes,
+    updated_at: new Date().toISOString(),
+  };
+  graph.annotations = { ...(graph.annotations || {}), [key]: entry };
+  saveGraph(cfg, graph);
+  return { key, ...entry, stale: false };
 }

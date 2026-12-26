@@ -1,0 +1,427 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Methodology — Certify Test Relationship Graph</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'%3E%3Crect x='2.5' y='2.5' width='19' height='19' rx='4' fill='%23f6f2ea' stroke='%231c1917' stroke-width='2'/%3E%3Cpath d='M7.8 12.4L10.7 15.3L16.5 9.2' stroke='%230f766e' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <meta name="description" content="How Certify models test suites as a literature-grounded 5-node, 6-edge Test Relationship Graph with pure-grammar extraction and stratified normal baselines across 13 languages." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Public+Sans:wght@400;500;600&family=Schibsted+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../styles.css?v=20261226a" />
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="../">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect x="3.5" y="3.5" width="17" height="17" rx="3.5" stroke="currentColor" stroke-width="2.1" />
+          <path d="M8 12.4L10.8 15.2L16.4 9.2" stroke="var(--accent-mark)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <span class="brand-name">certify</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="../#gaps">What it catches</a>
+        <a href="../#commands">Commands</a>
+        <a href="./" class="active" aria-current="page">Methodology</a>
+        <a href="../walkthrough/">Walkthrough</a>
+        <a href="../install/">Agent Guide</a>
+        <a href="https://ctxswitch.github.io/clarity/" target="_blank" rel="noopener">Clarity ↗</a>
+      </nav>
+
+      <div class="header-actions">
+        <a class="icon-toggle" href="https://github.com/ctxswitch/certify" target="_blank" rel="noopener" aria-label="GitHub repository" title="GitHub">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z" />
+          </svg>
+        </a>
+        <a class="header-cta" href="../install/">Install Guide</a>
+        <button id="mobile-menu-toggle" class="icon-toggle mobile-menu-btn" type="button" aria-expanded="false" aria-controls="mobile-nav" aria-label="Open navigation menu">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <line x1="4" y1="7" x2="20" y2="7" />
+            <line x1="4" y1="12" x2="20" y2="12" />
+            <line x1="4" y1="17" x2="20" y2="17" />
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <nav id="mobile-nav" class="mobile-nav" aria-label="Mobile navigation" hidden>
+      <div class="container mobile-nav-inner">
+        <a href="../">Overview</a>
+        <a href="../#gaps">What it catches</a>
+        <a href="../#commands">Commands</a>
+        <a href="./">Methodology</a>
+        <a href="../walkthrough/">Walkthrough</a>
+        <a href="../install/">Agent Guide</a>
+        <a href="https://ctxswitch.github.io/clarity/" target="_blank" rel="noopener">Clarity ↗</a>
+        <a href="https://github.com/ctxswitch/certify" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </nav>
+  </header>
+
+  <main id="main">
+    <!-- ===================================================================
+         HERO
+         =================================================================== -->
+    <section class="page-hero">
+      <div class="container">
+        <div class="page-hero-head">
+          <h1 class="hero-title">Detection methodology</h1>
+          <p class="hero-lede">
+            How Certify maps a repository into a deterministic 5-node, 6-edge Test Relationship Graph, establishes stratified normal baselines from pure language grammar, and hands verifiable structural leads to an isolated auditor.
+          </p>
+        </div>
+
+        <div class="meth-pillars">
+          <div class="meth-pillar">
+            <span class="meth-pillar-k">1. Literature-grounded graph</span>
+            <p>Models the exact entities and causal relationships defined in <em>xUnit Test Patterns</em>, <em>Software Engineering at Google</em>, Fowler, and <em>GOOS</em>—not ad-hoc bug regexes.</p>
+          </div>
+          <div class="meth-pillar">
+            <span class="meth-pillar-k">2. Grammar-based classification</span>
+            <p>Standard test-runner and stdlib primitives feed assertion, double, and resource edges; fixture classification, loop gating, and outlier detection rely on language grammar and graph topology—no application or UI framework heuristics.</p>
+          </div>
+          <div class="meth-pillar">
+            <span class="meth-pillar-k">3. Stratified normal baselines</span>
+            <p>Measures what is normal per <code>(language, kind)</code> stratum inside your own repository so outliers reflect genuine structural anomalies, not cross-language skew.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================
+         1. WHY A GRAPH INSTEAD OF REGEXES OR UNAIDED LLMs
+         =================================================================== -->
+    <section class="section section-tinted" id="motivation">
+      <div class="container">
+        <div class="meth-prose-head">
+          <h2 class="section-title">1. Why structural detection needs a relationship graph</h2>
+          <p class="section-sub">
+            Static pattern-matching rules and unaided LLM reviews fail in opposite, complementary ways on large codebases.
+          </p>
+        </div>
+
+        <div class="meth-grid-2">
+          <div class="meth-card">
+            <h3>Failure mode of ad-hoc regex scanners</h3>
+            <p>
+              Hardcoding library names (<code>httptest.NewServer</code>, <code>axum::serve</code>, <code>renderHook</code>) or fixed global thresholds overfits to whatever repo was inspected last. Pooling Go unit tests with React component tests flags normal frontend helpers as bloat; counting raw helper lines confuses static test fixtures with executable fake servers; dividing a table-driven test's length by its loop assertion penalizes idiomatic parameterized tests.
+            </p>
+          </div>
+          <div class="meth-card">
+            <h3>Failure mode of unaided LLM inspection</h3>
+            <p>
+              A coding agent reading a PR diff or single test file cannot hold cross-file relationships in working memory. It misses that the same interface is already mocked three times across other packages, that a 170-line local fake server wraps a thin 20-line client, that a test quietly chains six unrelated subsystems, or that newly added production entrypoints have zero transitive test callers.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================
+         2. THE 5-NODE / 6-EDGE TEST RELATIONSHIP GRAPH (WITH SVG)
+         =================================================================== -->
+    <section class="section" id="graph-model">
+      <div class="container">
+        <div class="meth-prose-head">
+          <h2 class="section-title">2. The 5-node, 6-edge causal graph</h2>
+          <p class="section-sub">
+            Testing literature converges on five structural actors and six directed relationships. Every deterministic signal in Certify is a direct query over this single incremental graph (<code>.certify/graph.json</code>).
+          </p>
+        </div>
+
+        <figure class="meth-diagram-frame" aria-labelledby="graph-diagram-caption">
+          <svg viewBox="0 0 980 430" width="100%" role="img" aria-label="Diagram of Certify's 5-node, 6-edge Test Relationship Graph flowing into Stratified Baselines and an Isolated Auditor">
+            <defs>
+              <marker id="arr-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#0f766e" />
+              </marker>
+              <marker id="arr-ink" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#4c463f" />
+              </marker>
+              <marker id="arr-warn" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#a16207" />
+              </marker>
+            </defs>
+
+            <!-- Background panel -->
+            <rect x="8" y="8" width="964" height="414" rx="10" fill="#fbf9f4" stroke="#d8d0c3" stroke-width="1.2" />
+
+            <!-- Left graph zone -->
+            <rect x="24" y="24" width="644" height="382" rx="8" fill="#f6f2ea" stroke="#ded6c9" stroke-width="1" />
+            <text x="42" y="48" font-family="Schibsted Grotesk, sans-serif" font-size="13" font-weight="700" fill="#4c463f" letter-spacing="0.04em">TEST RELATIONSHIP GRAPH (INCREMENTAL SHA-256 CACHE)</text>
+
+            <!-- Central TEST node -->
+            <rect x="246" y="168" width="176" height="84" rx="8" fill="#0f766e" stroke="#0d5e58" stroke-width="1.5" />
+            <text x="334" y="198" text-anchor="middle" font-family="Schibsted Grotesk, sans-serif" font-size="15" font-weight="700" fill="#fbf9f4">Test</text>
+            <text x="334" y="218" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#ccfbf1">loc · has_loop · span</text>
+            <text x="334" y="236" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#ccfbf1">VERIFIES (state | inter.)</text>
+
+            <!-- Top-left FIXTURE node -->
+            <rect x="44" y="70" width="176" height="72" rx="8" fill="#fbf9f4" stroke="#1c1917" stroke-width="1.4" />
+            <text x="132" y="97" text-anchor="middle" font-family="Schibsted Grotesk, sans-serif" font-size="14" font-weight="700" fill="#1c1917">Fixture</text>
+            <text x="132" y="116" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#4c463f">kind: data | logic</text>
+            <text x="132" y="131" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#70685f">local · sibling · shared</text>
+
+            <!-- Top-right PROD node -->
+            <rect x="470" y="70" width="178" height="72" rx="8" fill="#fbf9f4" stroke="#0f766e" stroke-width="1.6" />
+            <text x="559" y="97" text-anchor="middle" font-family="Schibsted Grotesk, sans-serif" font-size="14" font-weight="700" fill="#0f766e">Prod</text>
+            <text x="559" y="116" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#4c463f">symbol · module · pub</text>
+            <text x="559" y="131" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#70685f">manifest-scoped root</text>
+
+            <!-- Bottom-left RESOURCE node -->
+            <rect x="44" y="306" width="176" height="72" rx="8" fill="#fbf9f4" stroke="#a16207" stroke-width="1.4" />
+            <text x="132" y="333" text-anchor="middle" font-family="Schibsted Grotesk, sans-serif" font-size="14" font-weight="700" fill="#a16207">Resource</text>
+            <text x="132" y="352" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#4c463f">sleep · clock · random</text>
+            <text x="132" y="367" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#70685f">env · temp path · port</text>
+
+            <!-- Bottom-right TEST DOUBLE node -->
+            <rect x="470" y="306" width="178" height="72" rx="8" fill="#fbf9f4" stroke="#1c1917" stroke-width="1.4" />
+            <text x="559" y="333" text-anchor="middle" font-family="Schibsted Grotesk, sans-serif" font-size="14" font-weight="700" fill="#1c1917">TestDouble</text>
+            <text x="559" y="352" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#4c463f">interface impl · mod mock</text>
+            <text x="559" y="367" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#70685f">cross-file fan-out</text>
+
+            <!-- Edge 1: Test -> Fixture (USES_FIXTURE) -->
+            <path d="M 272 168 L 194 142" fill="none" stroke="#4c463f" stroke-width="1.6" marker-end="url(#arr-ink)" />
+            <rect x="136" y="152" width="106" height="19" rx="4" fill="#fbf9f4" stroke="#d8d0c3" />
+            <text x="189" y="165" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="600" fill="#1c1917">USES_FIXTURE</text>
+
+            <!-- Edge 2: Test -> Prod (EXERCISES) -->
+            <path d="M 404 168 L 496 142" fill="none" stroke="#0f766e" stroke-width="1.8" marker-end="url(#arr-teal)" />
+            <rect x="404" y="152" width="84" height="19" rx="4" fill="#fbf9f4" stroke="#99d5cf" />
+            <text x="446" y="165" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="600" fill="#0f766e">EXERCISES</text>
+
+            <!-- Edge 3: Prod -> Prod self-loop (CALLS_PROD 2-hop) -->
+            <path d="M 604 70 C 614 38, 656 38, 646 70" fill="none" stroke="#0f766e" stroke-width="1.6" marker-end="url(#arr-teal)" />
+            <rect x="520" y="33" width="132" height="19" rx="4" fill="#fbf9f4" stroke="#99d5cf" />
+            <text x="586" y="46" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" font-weight="600" fill="#0f766e">CALLS_PROD (2-hop)</text>
+
+            <!-- Edge 4: Test -> Resource (TOUCHES_RESOURCE) -->
+            <path d="M 272 252 L 194 306" fill="none" stroke="#a16207" stroke-width="1.6" marker-end="url(#arr-warn)" />
+            <rect x="112" y="266" width="134" height="19" rx="4" fill="#fbf9f4" stroke="#e4c694" />
+            <text x="179" y="279" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="600" fill="#a16207">TOUCHES_RESOURCE</text>
+
+            <!-- Edge 5: Test -> TestDouble (DOUBLES) & TestDouble -> Prod -->
+            <path d="M 404 252 L 496 306" fill="none" stroke="#4c463f" stroke-width="1.6" marker-end="url(#arr-ink)" />
+            <rect x="414" y="266" width="70" height="19" rx="4" fill="#fbf9f4" stroke="#d8d0c3" />
+            <text x="449" y="279" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="600" fill="#1c1917">DOUBLES</text>
+
+            <path d="M 559 306 L 559 144" fill="none" stroke="#4c463f" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#arr-ink)" />
+            <rect x="513" y="216" width="92" height="19" rx="4" fill="#fbf9f4" stroke="#d8d0c3" />
+            <text x="559" y="229" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="#4c463f">substitutes</text>
+
+            <!-- Edge 6: VERIFIES badge on Test -->
+            <path d="M 294 252 C 294 292, 374 292, 374 254" fill="none" stroke="#0f766e" stroke-width="1.6" marker-end="url(#arr-teal)" />
+            <rect x="266" y="286" width="136" height="19" rx="4" fill="#fbf9f4" stroke="#99d5cf" />
+            <text x="334" y="299" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" font-weight="600" fill="#0f766e">VERIFIES (1-hop)</text>
+
+            <!-- Right pipeline zone -->
+            <path d="M 668 156 L 704 156" fill="none" stroke="#0f766e" stroke-width="2" marker-end="url(#arr-teal)" />
+            <path d="M 668 292 L 704 292" fill="none" stroke="#4c463f" stroke-width="2" marker-end="url(#arr-ink)" />
+
+            <!-- Box A: Stratified Baselines -->
+            <rect x="708" y="70" width="244" height="140" rx="8" fill="#eee8dc" stroke="#c8bfb1" stroke-width="1.2" />
+            <text x="724" y="96" font-family="Schibsted Grotesk, sans-serif" font-size="13.5" font-weight="700" fill="#1c1917">Stratified Baselines</text>
+            <text x="724" y="116" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#0f766e">(language, kind) -&gt; med / p90</text>
+            <text x="724" y="138" font-family="Public Sans, sans-serif" font-size="12" fill="#4c463f">4 Causal Lead Groups:</text>
+            <text x="724" y="156" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#1c1917">• verification</text>
+            <text x="724" y="172" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#1c1917">• isolation_and_doubles</text>
+            <text x="724" y="188" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#1c1917">• fixtures_and_scope</text>
+            <text x="724" y="204" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#1c1917">• reachability</text>
+
+            <!-- Arrow Baselines -> Auditor -->
+            <path d="M 830 210 L 830 244" fill="none" stroke="#0f766e" stroke-width="1.8" marker-end="url(#arr-teal)" />
+
+            <!-- Box B: Fresh Isolated Auditor -->
+            <rect x="708" y="248" width="244" height="130" rx="8" fill="#fbf9f4" stroke="#0f766e" stroke-width="1.6" />
+            <text x="724" y="274" font-family="Schibsted Grotesk, sans-serif" font-size="13.5" font-weight="700" fill="#0f766e">Isolated Read-Only Auditor</text>
+            <text x="724" y="294" font-family="Public Sans, sans-serif" font-size="12" fill="#4c463f">Reads full test + subject prod</text>
+            <text x="724" y="311" font-family="Public Sans, sans-serif" font-size="12" fill="#4c463f">code for every surfaced lead</text>
+            <text x="724" y="332" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#70685f">+ runtime coverage &amp; timing</text>
+            <text x="724" y="352" font-family="Public Sans, sans-serif" font-size="12" font-weight="600" fill="#1c1917">Leads guide; code decides.</text>
+          </svg>
+          <figcaption id="graph-diagram-caption" class="meth-diagram-caption">
+            <strong>Figure 1.</strong> Certify indexes every source and test file into five typed node classes connected by six directed edge types, computes repo-native stratified baselines per <code>(language, kind)</code>, and emits four causal lead groups for fresh-context verification.
+          </figcaption>
+        </figure>
+
+        <div class="ex-delta-table-wrap meth-table-space">
+          <table class="ex-delta-table" aria-label="Graph nodes and edges reference">
+            <thead>
+              <tr>
+                <th scope="col">Edge</th>
+                <th scope="col">Direction</th>
+                <th scope="col">Literature Basis</th>
+                <th scope="col">What It Surfaces</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>EXERCISES</code></td>
+                <td><code>Test → Prod</code></td>
+                <td>Meszaros (Four-Phase Test); SWE@Google (Test Scope)</td>
+                <td>Subject files &amp; modules exercised per test; scope outliers mixing unrelated subsystems; <code>zero_exercise_tests</code>; <code>table_driven_candidates</code>.</td>
+              </tr>
+              <tr>
+                <td><code>CALLS_PROD</code></td>
+                <td><code>Prod → Prod</code> (2-hop)</td>
+                <td>ISTQB / SWEBOK (Structural Reachability)</td>
+                <td>Transitive reachability from test entrypoints into internal production functions; surfaces <code>untested_prod_files</code> and <code>uncalled_prod_symbols</code> without false-flagging private helpers.</td>
+              </tr>
+              <tr>
+                <td><code>USES_FIXTURE</code></td>
+                <td><code>Test → Fixture</code></td>
+                <td>Meszaros (Fixture Strategies, Obscure Test, Conditional Test Logic)</td>
+                <td>Distinguishes static <code>data</code> builders from executable <code>logic</code> harnesses; tracks <code>redeclared_fixtures</code>, <code>unused_local_fixtures</code>, and <code>shared_fixture_fan_in</code>.</td>
+              </tr>
+              <tr>
+                <td><code>DOUBLES</code></td>
+                <td><code>Test → TestDouble → Prod</code></td>
+                <td>Meszaros (Test Doubles); Fowler (Sociable vs. Solitary); GOOS</td>
+                <td>Cross-file <code>duplicate_interface_doubles</code>, <code>repeated_module_doubles</code>, <code>heavy_double_outliers</code>, and transitive SUT reachability (<code>unreached_doubles</code> / <code>target_reachability</code>) that distinguish dead mocks from untested branches.</td>
+              </tr>
+              <tr>
+                <td><code>VERIFIES</code></td>
+                <td><code>Test → Assertion</code> (1-hop)</td>
+                <td>Fowler &amp; SWE@Google (State vs. Interaction Verification)</td>
+                <td>Separates state assertions from spy/mock call assertions per individual <code>Test</code> node (never averaged by file); flags <code>zero_verification_tests</code>, <code>interaction_heavy_tests</code>, and <code>sparse_verification_outliers</code>.</td>
+              </tr>
+              <tr>
+                <td><code>TOUCHES_RESOURCE</code></td>
+                <td><code>Test → Resource</code></td>
+                <td>SWE@Google (Hermeticity); Meszaros (Erratic Test)</td>
+                <td>Test-granular detection of <code>unreset_shared_state</code> (with coupled test IDs), per-test <code>unpaired_env_mutations</code> (manual fake timers/globals/env without teardown), and per-test <code>resource_exposures</code>.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================
+         3. PURE GRAMMAR + STRATIFIED NORMAL BASELINES
+         =================================================================== -->
+    <section class="section section-tinted" id="stratified-baselines">
+      <div class="container">
+        <div class="meth-prose-head">
+          <h2 class="section-title">3. Pure-grammar extraction &amp; stratified baselines</h2>
+          <p class="section-sub">
+            Normal testing looks fundamentally different across languages and test styles. Certify models that structure directly from language grammar instead of guessing library names.
+          </p>
+        </div>
+
+        <div class="meth-grid-2">
+          <div class="meth-card">
+            <h3>Data fixtures vs. logic harnesses</h3>
+            <p>
+              A 120-line factory returning a static struct or recorded webhook JSON is normal test data. A 170-line local helper containing 14 branches, loops, and match statements is an executable fake harness with its own bugs. Certify counts pure grammar control-flow tokens (<code>if</code>, <code>for</code>, <code>while</code>, <code>loop</code>, <code>switch</code>, <code>match</code>, <code>select</code>, <code>catch</code>, <code>except</code>, <code>rescue</code>): fixtures with <code>&lt; 3</code> control-flow branches are classified as <code>data</code>; fixtures with <code>&ge; 3</code> are classified as <code>logic</code>.
+            </p>
+          </div>
+          <div class="meth-card">
+            <h3>Loop-driven &amp; parameterized tests</h3>
+            <p>
+              A table-driven Go test or <code>#[rstest]</code> / <code>it.each</code> test has many data rows and one assertion inside a loop. Treating its raw line count divided by assertion count identically to a linear imperative test produces false sparse-verification flags. Certify detects pure grammar loops and parameterized attributes (<code>has_loop</code>) and exempts idiomatic table-driven tests from linear size and lines-per-assertion distortion—while still flagging 300+ line multi-assertion sequential workflows.
+            </p>
+          </div>
+          <div class="meth-card">
+            <h3>Stratified <code>(language, kind)</code> baselines</h3>
+            <p>
+              Polyglot monorepos mix concise React unit tests (median 15 LOC), Go integration tests (median 29 LOC), Rust inline unit tests (median 31 LOC), and Rust integration tests (median 74 LOC). Certify computes median and 90th-percentile distributions separately per <code>(language, kind)</code> stratum (falling back to <code>language</code> then <code>repo</code> when a stratum has fewer than 8 files), and includes zero-valued files so a sole oversized logic harness cannot mask itself.
+            </p>
+          </div>
+          <div class="meth-card">
+            <h3>Hash-pinned signal annotations</h3>
+            <p>
+              Graph leads are <strong>high-recall signals, not verdicts</strong>. As the isolated auditor evaluates each signal (such as a fixture-only <code>time.Now()</code> or a legitimate cross-package integration test), any signal verified benign is recorded directly into <code>.certify/graph.json</code> pinned to the file's SHA-256 hash during the audit pass. Future runs skip unchanged benign signals and automatically re-surface them whenever the underlying file changes.
+            </p>
+          </div>
+          <div class="meth-card">
+            <h3>Monorepo manifest isolation &amp; safe spans</h3>
+            <p>
+              Certify discovers package manifests (<code>Cargo.toml</code>, <code>go.mod</code>, <code>package.json</code>, <code>pyproject.toml</code>, etc.) so identically named symbols in separate crates or Go modules never cross-contaminate edges. A comment- and string-safe lexer skips braces inside parameter lists (such as TypeScript <code>opts = {}</code> defaults), resolves generic calls (<code>fn&lt;T&gt;()</code>), excludes generated code (<code>mockery</code>, protobuf), and distinguishes Go <code>*test</code> helper packages from production code.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================
+         4. EXPLICIT STATIC VS. RUNTIME VS. LLM BOUNDARY
+         =================================================================== -->
+    <section class="section" id="boundaries">
+      <div class="container">
+        <div class="meth-prose-head">
+          <h2 class="section-title">4. Explicit division of labor: static graph, runtime, and auditor</h2>
+          <p class="section-sub">
+            No single layer proves everything. On small single-package scopes (&lt;10 files), full-file reading already fits in context; the graph's measurable lift is cross-file topology and large-scope triage, paired with runtime coverage for partial-branch gaps.
+          </p>
+        </div>
+
+        <div class="ex-delta-table-wrap">
+          <table class="ex-delta-table" aria-label="Division of labor across static graph, runtime execution, and isolated LLM auditor">
+            <thead>
+              <tr>
+                <th scope="col">Layer</th>
+                <th scope="col">What It Proves Deterministically</th>
+                <th scope="col">What It Cannot Prove Alone</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Static Graph</strong><br /><code>certify footprint</code></td>
+                <td>Cross-file double duplication, fixture redeclaration, unused helpers, data vs. logic fixture size, state vs. interaction assertion ratio, resource touches, module fan-out, and 2-hop static reachability across 13 languages.</td>
+                <td>Dynamic dispatch / reflection / HTTP route execution paths, runtime flakiness under concurrency, or whether an assertion checks the right domain invariant.</td>
+              </tr>
+              <tr>
+                <td><strong>Runtime Evidence</strong><br /><code>certify coverage</code> + runner</td>
+                <td>Exact executed lines, branches, and functions (per-file non-regression via LCOV, Go coverprofile, Cobertura, JaCoCo, Istanbul, LLVM-cov); race/order failures (<code>-race</code>, <code>-shuffle</code>); slow-test wall-clock hotspots.</td>
+                <td>Whether covered lines were meaningfully asserted (high coverage with vacuous assertions) or whether redundant tests duplicate the same claim.</td>
+              </tr>
+              <tr>
+                <td><strong>Isolated Auditor</strong><br />Test-budgeted two-pass shards (<code>&le; 20</code> tests &amp; <code>&le; 500</code> LOC/shard)</td>
+                <td><strong>Pass 1 (No Scanning — Per-Claim Mutation Gate):</strong> inspects shard-localized runtime <code>coverage_gaps</code> (overlaid directly onto <code>Prod</code> nodes via <code>--coverage</code>) and reads every assigned <code>Test</code> node start-to-end plus exercised production code, emitting explicit <code>mutation_checks</code> (<code>prod_file:line &rarr; failing_assertion_line</code>) + <code>hygiene</code> in <code>test_audit_manifest</code>. <strong>Pass 2 (Graph Signals):</strong> accounts for 100% of assigned <code>signal_keys</code> and returns hash-pinned <code>dismissed_signals</code>.</td>
+                <td>Holding whole-repo cross-file relationships or per-line coverage diffs in memory without the coverage-overlaid graph as ground truth.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="ex-cta-bar">
+          <div>
+            <h3>See the methodology in practice</h3>
+            <p>Walk through a complete baseline-to-4/4 Certify run or read the Markdown specification directly in the repository.</p>
+          </div>
+          <div class="ex-cta-actions">
+            <a class="btn-solid" href="../walkthrough/">Read the walkthrough →</a>
+            <a class="btn-ghost" href="../install/">Install Certify</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <span class="brand-name">certify</span>
+        <span class="footer-meta">MIT License · Open-source test quality skill</span>
+      </div>
+      <div class="footer-links">
+        <a href="../">Overview</a>
+        <a href="../walkthrough/">Walkthrough</a>
+        <a href="../install/">Agent Guide</a>
+        <a href="../prompts/agent-setup.md">agent-setup.md</a>
+        <a href="https://ctxswitch.github.io/clarity/" target="_blank" rel="noopener">Clarity</a>
+        <a href="https://github.com/ctxswitch/certify" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="../app.js?v=20261226a" defer></script>
+</body>
+</html>

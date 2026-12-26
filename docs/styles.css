@@ -2288,3 +2288,99 @@ button {
     justify-content: flex-start;
   }
 }
+
+/* ==========================================================================
+   Methodology Page — Pillars, Cards & Inline SVG Graph Frame
+   ========================================================================== */
+.meth-pillars {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+  margin-top: 32px;
+}
+
+.meth-pillar,
+.meth-card {
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  padding: 20px 22px;
+  box-shadow: var(--shadow-subtle);
+}
+
+.meth-pillar-k {
+  display: block;
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--accent);
+  margin-bottom: 6px;
+}
+
+.meth-pillar p,
+.meth-card p {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.6;
+  color: var(--ink-secondary);
+}
+
+.meth-prose-head {
+  max-width: 760px;
+  margin-bottom: 28px;
+}
+
+.meth-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.meth-card h3 {
+  margin: 0 0 8px;
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--ink);
+  letter-spacing: -0.015em;
+}
+
+.meth-card code,
+.meth-pillar code {
+  font-size: 12.5px;
+  color: var(--inline-code-ink);
+}
+
+.meth-diagram-frame {
+  margin: 0;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-lg);
+  padding: 18px;
+  box-shadow: var(--shadow-frame);
+}
+
+.meth-diagram-frame svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.meth-diagram-caption {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  font-size: 13.5px;
+  color: var(--ink-secondary);
+}
+
+.meth-table-space {
+  margin-top: 28px;
+}
+
+@media (max-width: 860px) {
+  .meth-pillars,
+  .meth-grid-2 {
+    grid-template-columns: 1fr;
+  }
+}

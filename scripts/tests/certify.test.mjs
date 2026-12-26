@@ -70,126 +70,156 @@ test("measures factual test footprint and inline tests across all 13 languages",
     assert.equal(fp.inline_test_file_count, 2);
     assert.equal(fp.test_cases, 18);
     assert.equal(Object.keys(fp.by_language).length, 13);
-    assert.deepEqual(fp.reliability_signals, []);
-    assert.deepEqual(fp.structure_signals, []);
+    assert.equal(fp.test_graph.schema, 9);
+    assert.deepEqual(fp.test_graph.leads.isolation_and_doubles.resource_exposures, []);
+    assert.deepEqual(fp.test_graph.leads.fixtures_and_scope.table_driven_candidates, []);
   });
 });
 
-test("emits comment-safe 13-language reliability, scaffolding redeclaration, mock, and structure signals", () => {
+test("captures comment-safe 13-language TOUCHES_RESOURCE edges, fixture redeclaration, module doubles, and verification/scope leads", () => {
   withTempRepo((dir) => {
-    // 1. Reliability signals across multiple language families (and comment/ephemeral-port exclusions)
+    // 1. Resource exposures across language families (comment-safe, :0 ephemeral port excluded, Go t.Setenv excluded)
     writeFile(
       dir,
       "src/lib.rs",
-      `pub fn ok() -> bool { true }\n#[cfg(test)]\nmod tests {\n  // std::thread::sleep(Duration::from_millis(99));\n  #[test]\n  fn a() {\n    let _ = "127.0.0.1:0";\n    std::thread::sleep(std::time::Duration::from_millis(5));\n    std::env::set_var("K", "V");\n  }\n}\n`,
+      `pub fn ok() -> bool { true }\n#[cfg(test)]\nmod tests {\n  // std::thread::sleep(Duration::from_millis(99));\n  #[test]\n  fn a() {\n    let _ = "127.0.0.1:0";\n    std::thread::sleep(std::time::Duration::from_millis(5));\n    std::env::set_var("K", "V");\n    assert!(ok());\n  }\n}\n`,
     );
     writeFile(
       dir,
       "src/app.test.ts",
-      `/* setTimeout(() => {}, 10); */\ntest("a", () => { process.env.API_KEY = "x"; const u = "http://localhost:8080/api"; const p = "/tmp/shared.db"; setTimeout(() => {}, 10); Math.random(); Date.now(); });\n`,
+      `/* setTimeout(() => {}, 10); */\ntest("a", () => { process.env.API_KEY = "x"; const u = "http://localhost:8080/api"; const p = "/tmp/shared.db"; setTimeout(() => {}, 10); Math.random(); Date.now(); expect(u).toContain("8080"); });\n`,
     );
     writeFile(
       dir,
       "pkg/net_test.go",
-      `package pkg\nfunc TestNet(t *testing.T) { t.Setenv("SAFE", "1"); os.Setenv("LEAK", "1"); time.Sleep(5); _ = time.Now(); _ = rand.Intn(5) }\n`,
+      `package pkg\nfunc TestNet(t *testing.T) { t.Setenv("SAFE", "1"); os.Setenv("LEAK", "1"); time.Sleep(5); _ = time.Now(); _ = rand.Intn(5); if false { t.Fatal("x") } }\n`,
     );
     writeFile(
       dir,
       "tests/test_clock.py",
-      `# time.sleep(1)\ndef test_clock():\n    time.sleep(0.1)\n    os.environ["X"] = "1"\n    return datetime.now()\n`,
+      `# time.sleep(1)\ndef test_clock():\n    time.sleep(0.1)\n    os.environ["X"] = "1"\n    assert datetime.now() is not None\n`,
     );
     writeFile(
       dir,
       "src/test/java/OrderTest.java",
-      `class OrderTest {\n  @Test\n  void checks() {\n    Thread.sleep(5);\n    System.setProperty("a", "b");\n  }\n}\n`,
+      `class OrderTest {\n  @Test\n  void checks() {\n    Thread.sleep(5);\n    System.setProperty("a", "b");\n    assertEquals(1, 1);\n  }\n}\n`,
     );
     writeFile(
       dir,
       "MyApp.Tests/AuthTests.cs",
-      `class AuthTests {\n  [Fact]\n  void Checks() {\n    Task.Delay(5);\n    var x = DateTime.UtcNow;\n  }\n}\n`,
+      `class AuthTests {\n  [Fact]\n  void Checks() {\n    Task.Delay(5);\n    var x = DateTime.UtcNow;\n    Assert.NotNull(x);\n  }\n}\n`,
     );
     writeFile(
       dir,
       "spec/user_spec.rb",
-      `it "waits" do\n  sleep(1)\n  ENV["FOO"] = "bar"\nend\n`,
+      `it "waits" do\n  sleep(1)\n  ENV["FOO"] = "bar"\n  expect(true).to eq(true)\nend\n`,
     );
     writeFile(
       dir,
       "src/calc.zig",
-      `pub fn f() void {}\ntest "sleeps" {\n  std.time.sleep(10);\n}\n`,
+      `pub fn f() void {}\ntest "sleeps" {\n  std.time.sleep(10);\n  try std.testing.expect(true);\n}\n`,
     );
 
-    // 2. Scaffolding symbol inventory + exact redeclaration detection (no hardcoded prefix lists)
+    // 2. Shared scaffolding + exact redeclaration + 4 small tests hitting identical prod symbol -> table_driven_candidates
+    writeFile(dir, "src/validator.rs", "pub fn validate_key(k: &str) -> bool { !k.is_empty() }\n");
     writeFile(dir, "tests/common/helpers.rs", "pub async fn boot_cluster() {}\npub struct TestCluster;\n");
     writeFile(
       dir,
       "tests/dup_cluster_test.rs",
       [
+        "use crate::validator;",
         "async fn boot_cluster() {}",
-        "#[test] fn rejects_empty_key() { assert!(true); }",
-        "#[test] fn rejects_long_key() { assert!(true); }",
-        "#[test] fn rejects_bad_chars() { assert!(true); }",
-        "#[test] fn rejects_uppercase() { assert!(true); }",
+        "#[test] fn rejects_empty_key() { assert!(!validate_key(\"\")); }",
+        "#[test] fn rejects_long_key() { assert!(!validate_key(\"x\")); }",
+        "#[test] fn rejects_bad_chars() { assert!(!validate_key(\"!\")); }",
+        "#[test] fn rejects_uppercase() { assert!(!validate_key(\"A\")); }",
       ].join("\n"),
     );
 
-    // 3. Long test spans across non-Rust/JS languages (Java + Zig) and repeated test doubles across TS + Java
+    // 3. Long test span (Java, string-safe) + repeated module doubles + interaction-heavy TS file
     const javaBody = Array.from({ length: 122 }, (_, i) => `    int v${i} = ${i};`).join("\n");
     writeFile(
       dir,
       "src/test/java/BigWorkflowTest.java",
-      `class BigWorkflowTest {\n  @Test\n  void giantFlow() {\n    String s = "not a } brace";\n${javaBody}\n  }\n}\n`,
+      `class BigWorkflowTest {\n  @Test\n  void giantFlow() {\n    String s = "not a } brace";\n${javaBody}\n    assertEquals(1, 1);\n  }\n}\n`,
     );
     for (const n of ["A", "B", "C"]) {
-      const extra = n === "A" ? 'vi.mock("@/x", () => ({}));\nvi.mock("@/y", () => ({}));\nvi.mock("@/z", () => ({}));\n' : "";
-      writeFile(dir, `ui/${n}.test.ts`, `vi.mock("@/api", () => ({}));\n${extra}it("ok", () => {});\n`);
+      const extra =
+        n === "A"
+          ? 'vi.mock("@/x", () => ({}));\nvi.mock("@/y", () => ({}));\nvi.mock("@/z", () => ({}));\n'
+          : "";
+      const body =
+        n === "A"
+          ? `it("calls spy", () => { expect(fn).toHaveBeenCalled(); expect(fn).toHaveBeenCalledWith(1); expect(fn).toHaveBeenCalledTimes(1); });`
+          : `it("ok", () => { expect(1).toBe(1); });`;
+      writeFile(dir, `ui/${n}.test.ts`, `vi.mock("@/api", () => ({}));\n${extra}${body}\n`);
     }
 
     const cfg = loadConfig(dir);
     const fp = measureFootprint(cfg, { scanAll: true });
+    const leads = fp.test_graph.leads;
 
-    const relByFile = new Map(fp.reliability_signals.map((r) => [r.file, r]));
-    // Rust comment ignored, :0 ephemeral port ignored, real sleep + env caught
-    assert.deepEqual(relByFile.get("src/lib.rs"), {
+    const resByFile = new Map(leads.isolation_and_doubles.resource_exposures.map((r) => [r.file, r]));
+    // Rust comment ignored, :0 ephemeral port ignored, real sleep + env caught at test-case granularity
+    assert.deepEqual(resByFile.get("src/lib.rs"), {
+      signal_key: "resource:src/lib.rs:a",
+      test_id: "src/lib.rs::a",
       file: "src/lib.rs",
+      name: "a",
+      line: 5,
       language: "rust",
-      sleep_calls: 1,
-      wall_clock_calls: 0,
+      sleep: 1,
+      wall_clock: 0,
       unseeded_random: 0,
-      env_mutations: 1,
-      fixed_temp_paths: 0,
-      hardcoded_ports: 0,
+      env_mutation: 1,
+      fixed_temp_path: 0,
+      hardcoded_port: 0,
+      total: 2,
     });
     // Go t.Setenv ignored, os.Setenv + sleep + clock + rand caught
-    assert.equal(relByFile.get("pkg/net_test.go").env_mutations, 1);
-    assert.equal(relByFile.get("pkg/net_test.go").sleep_calls, 1);
-    assert.equal(relByFile.get("pkg/net_test.go").wall_clock_calls, 1);
-    assert.equal(relByFile.get("pkg/net_test.go").unseeded_random, 1);
-    // Python, Java, C#, Ruby, Zig all emit reliability signals
-    assert.equal(relByFile.get("tests/test_clock.py").sleep_calls, 1);
-    assert.equal(relByFile.get("src/test/java/OrderTest.java").sleep_calls, 1);
-    assert.equal(relByFile.get("MyApp.Tests/AuthTests.cs").wall_clock_calls, 1);
-    assert.equal(relByFile.get("spec/user_spec.rb").env_mutations, 1);
-    assert.equal(relByFile.get("src/calc.zig").sleep_calls, 1);
+    assert.equal(resByFile.get("pkg/net_test.go").env_mutation, 1);
+    assert.equal(resByFile.get("pkg/net_test.go").sleep, 1);
+    assert.equal(resByFile.get("pkg/net_test.go").wall_clock, 1);
+    assert.equal(resByFile.get("pkg/net_test.go").unseeded_random, 1);
+    // Python, Java, C#, Ruby, Zig all emit TOUCHES_RESOURCE leads
+    assert.equal(resByFile.get("tests/test_clock.py").sleep, 1);
+    assert.equal(resByFile.get("src/test/java/OrderTest.java").sleep, 1);
+    assert.equal(resByFile.get("MyApp.Tests/AuthTests.cs").wall_clock, 1);
+    assert.equal(resByFile.get("spec/user_spec.rb").env_mutation, 1);
+    assert.equal(resByFile.get("src/calc.zig").sleep, 1);
 
-    // Scaffolding inventory includes declared symbols and catches redeclaration even when scoped
+    // Scaffolding inventory includes declared symbols and catches fixture redeclaration even when scoped
     const helperEntry = fp.existing_scaffolding.find((h) => h.file === "tests/common/helpers.rs");
     assert.deepEqual(helperEntry.symbols, ["TestCluster", "boot_cluster"]);
     const scopedFp = measureFootprint(cfg, { targets: ["tests/dup_cluster_test.rs"] });
     assert.equal(
-      scopedFp.redeclared_helpers.some((r) => r.symbol === "boot_cluster" && r.in_scaffolding === true),
+      scopedFp.test_graph.leads.fixtures_and_scope.redeclared_fixtures.some(
+        (r) => r.symbol === "boot_cluster" && r.in_shared_fixtures === true,
+      ),
       true,
     );
 
-    // Structure signals catch Java long test (string-safe) and Rust repetitive small tests
-    const structByFile = new Map(fp.structure_signals.map((s) => [s.file, s]));
-    assert.equal(structByFile.get("src/test/java/BigWorkflowTest.java").long_tests[0].name, "giantFlow");
-    assert.deepEqual(structByFile.get("tests/dup_cluster_test.rs").similar_small_tests, [{ stem: "rejects", count: 4 }]);
+    // Table-driven candidate caught by shared EXERCISES edge signature, and long Java test caught as size/sparse outlier
+    assert.equal(
+      leads.fixtures_and_scope.table_driven_candidates.some(
+        (c) => c.file === "tests/dup_cluster_test.rs" && c.count === 4 && c.prod_calls.includes("validate_key"),
+      ),
+      true,
+    );
+    assert.equal(
+      leads.fixtures_and_scope.size_outliers.some(
+        (o) => o.file === "src/test/java/BigWorkflowTest.java" && o.name === "giantFlow",
+      ),
+      true,
+    );
 
-    // Mock signals catch repeated targets across 3 files and heavy-mock single file
-    assert.equal(fp.mock_signals.repeated_doubles[0].target, "@/api");
-    assert.equal(fp.mock_signals.repeated_doubles[0].count, 3);
-    assert.equal(fp.mock_signals.heavy_mock_files[0].file, "ui/A.test.ts");
+    // Repeated module doubles + per-test interaction-heavy verification ratio
+    assert.equal(leads.isolation_and_doubles.repeated_module_doubles[0].target, "@/api");
+    assert.equal(leads.isolation_and_doubles.repeated_module_doubles[0].count, 3);
+    assert.equal(
+      leads.verification.interaction_heavy_tests.some((t) => t.test_id === "ui/A.test.ts::calls spy" && t.interaction_ratio === 1),
+      true,
+    );
   });
 });
 
@@ -1153,9 +1183,24 @@ test("inventories repo-wide test scaffolding and classifies git diffs including 
 test("builds incremental .certify/graph.json and projects cross-language test relationships accurately", () => {
   withTempRepo((dir) => {
     // Monorepo Rust crate + unrelated sibling crate (verifies no cross-crate false matches)
-    writeFile(dir, "crates/core/src/auth.rs", "pub fn verify_token() {}\npub fn unused_export() {}\n");
+    writeFile(
+      dir,
+      "crates/core/src/auth.rs",
+      [
+        "pub fn verify_token() {}",
+        "pub fn unused_export(token: &str) -> bool {",
+        "  let trimmed = token.trim();",
+        "  if trimmed.is_empty() {",
+        "    return false;",
+        "  }",
+        "  let parts: Vec<&str> = trimmed.split('.').collect();",
+        "  parts.len() == 3 && !parts[0].is_empty()",
+        "}",
+      ].join("\n"),
+    );
     writeFile(dir, "crates/core/src/store.rs", "pub fn load_record() {}\n");
     writeFile(dir, "crates/core/src/notify.rs", "pub fn send_alert() {}\n");
+    writeFile(dir, "crates/core/src/billing.rs", "pub fn record_charge() {}\n");
     writeFile(dir, "crates/other/src/io.rs", "pub fn accept() {}\npub fn orphan_other_fn() {}\n");
     writeFile(dir, "crates/test_utils/src/net.rs", "pub fn shared_net_fixture() {}\n");
 
@@ -1167,6 +1212,7 @@ test("builds incremental .certify/graph.json and projects cross-language test re
         "use core::auth;",
         "use core::store;",
         "use core::notify;",
+        "use core::billing;",
         "use test_utils::net;",
         "use external_crate::http::Client;",
         "",
@@ -1190,6 +1236,7 @@ test("builds incremental .certify/graph.json and projects cross-language test re
         "  auth::verify_token();",
         "  store::load_record();",
         "  notify::send_alert();",
+        "  billing::record_charge();",
         "  assert_eq!(1, 1);",
         "}",
         "",
@@ -1219,7 +1266,17 @@ test("builds incremental .certify/graph.json and projects cross-language test re
     writeFile(
       dir,
       "web/src/auth.ts",
-      "export function signIn() { return true; }\nexport function neverTested() { return false; }\n",
+      [
+        "export function signIn() { return true; }",
+        "export function neverTested(raw: string) {",
+        "  const v = raw.trim();",
+        "  if (!v) {",
+        "    return false;",
+        "  }",
+        "  const parts = v.split(':');",
+        "  return parts.length === 2;",
+        "}",
+      ].join("\n"),
     );
     writeFile(
       dir,
@@ -1282,25 +1339,35 @@ test("builds incremental .certify/graph.json and projects cross-language test re
     ]);
 
     const rustFile = proj.test_files.find((f) => f.file === "crates/core/tests/flow_contract.rs");
-    assert.equal(rustFile.largest_local_helper.name, "local_harness");
-    assert.equal(rustFile.largest_local_helper.loc >= 20, true);
+    // Pure data fixture (control_flow < 3) recorded under fixtures.data_loc, not logic_loc
+    assert.equal(rustFile.fixtures.data_loc >= 20, true);
+    assert.equal(rustFile.fixtures.logic_loc, 0);
     // External crate `external_crate::http` filtered out; only internal prod modules remain
-    assert.deepEqual(rustFile.tested_modules, ["core::auth", "core::notify", "core::store"]);
-    // Cross-crate `crates/other/src/io.rs::accept` must NOT pollute subject_files
-    assert.equal(rustFile.subject_files.some((s) => s.file.startsWith("crates/other/")), false);
+    assert.deepEqual(rustFile.exercises.modules, ["core::auth", "core::billing", "core::notify", "core::store"]);
+    // Cross-crate `crates/other/src/io.rs::accept` must NOT pollute exercises.files
+    assert.equal(rustFile.exercises.files.some((s) => s.file.startsWith("crates/other/")), false);
 
     // Trait-impl method `verify_token` on MockA must NOT steal prod edge from `core::auth::verify_token`
-    const mega = rustFile.tests.find((t) => t.name === "mega_multi_module_test");
-    assert.equal(mega.prod_calls.includes("verify_token"), true);
-    assert.equal(mega.local_helpers_used.some((h) => h.name === "local_harness"), true);
-    assert.equal(mega.shared_helpers_used.includes("crates/test_utils/src/net.rs::shared_net_fixture"), true);
+    assert.equal(rustFile.test_ids.includes("crates/core/tests/flow_contract.rs::mega_multi_module_test"), true);
+    const mega = proj.tests.find((t) => t.id === "crates/core/tests/flow_contract.rs::mega_multi_module_test");
+    assert.equal(mega.exercises.calls.includes("verify_token"), true);
+    assert.equal(mega.fixtures.local.some((h) => h.name === "local_harness"), true);
+    assert.equal(mega.fixtures.shared.includes("crates/test_utils/src/net.rs::shared_net_fixture"), true);
 
-    // Multi-module test flagged
-    assert.equal(proj.multi_module_tests.some((m) => m.name === "mega_multi_module_test" && m.prod_modules.length === 3), true);
+    // Multi-module scope outlier flagged
+    assert.equal(
+      proj.leads.fixtures_and_scope.scope_outliers.some((m) => m.name === "mega_multi_module_test" && m.prod_modules.length === 4),
+      true,
+    );
+    // Shared fixture fan-in tracked
+    assert.equal(
+      proj.leads.fixtures_and_scope.shared_fixture_fan_in.some((f) => f.fixture === "crates/test_utils/src/net.rs::shared_net_fixture"),
+      true,
+    );
 
-    // Duplicate interface mocks caught across Rust (same-file Policy + cross-file Clock), TS (AuthProvider), Python (BaseRepo),
+    // Duplicate interface doubles caught across Rust (same-file Policy + cross-file Clock), TS (AuthProvider), Python (BaseRepo),
     // while stdlib Default / Error / TestCase are skipped
-    const dupIfaces = new Map(proj.duplicate_interface_mocks.map((d) => [d.interface, d]));
+    const dupIfaces = new Map(proj.leads.isolation_and_doubles.duplicate_interface_doubles.map((d) => [d.interface, d]));
     assert.equal(dupIfaces.get("Policy")?.count, 2);
     assert.equal(dupIfaces.get("Clock")?.count, 2);
     assert.equal(dupIfaces.get("AuthProvider")?.count, 2);
@@ -1309,14 +1376,10 @@ test("builds incremental .certify/graph.json and projects cross-language test re
     assert.equal(dupIfaces.has("Error"), false);
     assert.equal(dupIfaces.has("TestCase"), false);
 
-    // Overlapping tests, zero-assertion test, and uncalled public prod symbols detected
-    assert.equal(
-      proj.overlapping_tests.some((o) => o.tests.some((t) => t.name === "overlapping_a") && o.tests.some((t) => t.name === "overlapping_b")),
-      true,
-    );
-    assert.equal(proj.zero_assertion_tests.some((z) => z.name === "overlapping_b"), true);
-    assert.equal(proj.uncalled_prod_symbols.some((u) => u.file === "crates/core/src/auth.rs" && u.name === "unused_export"), true);
-    assert.equal(proj.uncalled_prod_symbols.some((u) => u.file === "web/src/auth.ts" && u.name === "neverTested"), true);
+    // Zero-verification test and uncalled public prod symbols detected
+    assert.equal(proj.leads.verification.zero_verification_tests.some((z) => z.name === "overlapping_b"), true);
+    assert.equal(proj.leads.reachability.uncalled_prod_symbols.some((u) => u.file === "crates/core/src/auth.rs" && u.name === "unused_export"), true);
+    assert.equal(proj.leads.reachability.uncalled_prod_symbols.some((u) => u.file === "web/src/auth.ts" && u.name === "neverTested"), true);
   });
 });
 
@@ -1338,7 +1401,7 @@ test("handles Go monorepo manifests, test helper packages, generated mocks, Test
     writeFile(
       dir,
       "services/api/internal/checks/report.go",
-      `package checks\nfunc ReportRun() {}\n`,
+      `package checks\nfunc ReportRun() { internalStep() }\nfunc internalStep() {\n  x := 1\n  y := 2\n  z := 3\n  w := 4\n  a := 5\n  b := 6\n  c := 7\n  _ = x + y + z + w + a + b + c\n}\n`,
     );
     writeFile(
       dir,
@@ -1412,13 +1475,21 @@ test("handles Go monorepo manifests, test helper packages, generated mocks, Test
       `package main\nimport "testing"\nfunc TestTool(t *testing.T) {\n  runTool()\n  _ = err.Error()\n  if false { t.Fatal("no") }\n}\n`,
     );
 
-    // Nested TS monorepo files preserve directory module keys (not collapsed to "services/console")
+    // Nested TS monorepo files: default object param `= {}`, generic call `fn<T>()`, and preserved directory module keys
     writeFile(dir, "services/console/ui/src/app/App.tsx", "export function App() { return null; }\n");
-    writeFile(dir, "services/console/ui/src/components/Badge.tsx", "export function Badge() { return null; }\n");
+    writeFile(
+      dir,
+      "services/console/ui/src/components/Badge.tsx",
+      "export function Badge<T>(opts: { label?: T } = {}) { return opts.label ?? null; }\n",
+    );
     writeFile(
       dir,
       "services/console/ui/src/components/Badge.test.tsx",
-      `import { Badge } from "./Badge";\nit("renders", () => { expect(Badge()).toBeNull(); });\n`,
+      [
+        `import { Badge } from "./Badge";`,
+        `function makeBadgeProps(overrides: { label?: string } = {}) { return { label: "ok", ...overrides }; }`,
+        `it("renders", () => { expect(Badge<string>(makeBadgeProps())).toBe("ok"); });`,
+      ].join("\n"),
     );
 
     const cfg = loadConfig(dir);
@@ -1427,33 +1498,793 @@ test("handles Go monorepo manifests, test helper packages, generated mocks, Test
 
     // 1. Go dbtest + 0-test fixtures/mockery files classified as test_helper, never prod
     assert.equal(fp.test_helper_file_count, 4);
-    // 2. Generated mockery methods (EXPECT) must NOT flood redeclared_helpers
-    assert.equal(fp.redeclared_helpers.some((r) => r.symbol === "EXPECT"), false);
-    // 3. Go duplicate interface mocks caught for both `var _ Provider = ...` and mockery `RunHandler`
-    const dups = new Map(g.duplicate_interface_mocks.map((d) => [d.interface, d]));
+    // 2. Generated mockery methods (EXPECT) must NOT flood redeclared_fixtures
+    assert.equal(g.leads.fixtures_and_scope.redeclared_fixtures.some((r) => r.symbol === "EXPECT"), false);
+    // 3. Go duplicate interface doubles caught for both `var _ Provider = ...` and mockery `RunHandler`
+    const dups = new Map(g.leads.isolation_and_doubles.duplicate_interface_doubles.map((d) => [d.interface, d]));
     assert.equal(dups.get("Provider")?.count, 2);
     assert.equal(dups.get("RunHandler")?.count, 2);
-    // 4. TestMain excluded and 1-hop helper assertCheck counts assertions -> 0 zero_assertion_tests
-    assert.deepEqual(g.zero_assertion_tests, []);
-    // 5. dbtest resolves into shared_helpers_used, NOT subject_files; module key keeps full Go package dir
+    // 4. TestMain excluded and 1-hop helper assertCheck counts assertions -> 0 zero_verification_tests
+    assert.deepEqual(g.leads.verification.zero_verification_tests, []);
+    // 5. dbtest resolves into fixtures.shared on the Test node, NOT exercises.files; module key keeps full Go package dir
     const checksNode = g.test_files.find((f) => f.file === "services/api/internal/checks/report_test.go");
-    assert.deepEqual(checksNode.tested_modules, ["services/api/internal/checks"]);
-    assert.equal(checksNode.subject_files.some((s) => s.file.includes("dbtest")), false);
+    const checksTest = g.tests.find((t) => t.id === checksNode.test_ids[0]);
+    assert.deepEqual(checksNode.exercises.modules, ["services/api/internal/checks"]);
+    assert.equal(checksNode.exercises.files.some((s) => s.file.includes("dbtest")), false);
     assert.equal(
-      checksNode.tests[0].shared_helpers_used.includes("services/api/internal/db/dbtest/factories.go::NewPool"),
+      checksTest.fixtures.shared.includes("services/api/internal/db/dbtest/factories.go::NewPool"),
       true,
     );
-    assert.equal(checksNode.tests[0].assertions >= 1, true);
-    // 6. cli/ isolated from services/api/ via go.mod manifest root (err.Error() does not hit provider/errors.go)
+    assert.equal(checksTest.verifications.total >= 1, true);
+    // 6. CALLS_PROD 2-hop propagation marks `internalStep` reachable from `ReportRun`
+    assert.equal(g.summary.edges.calls_prod >= 1, true);
+    assert.equal(
+      g.leads.reachability.uncalled_prod_symbols.some((u) => u.name === "internalStep"),
+      false,
+    );
+    // 7. cli/ isolated from services/api/ via go.mod manifest root (err.Error() does not hit provider/errors.go)
     const cliNode = g.test_files.find((f) => f.file === "cli/cmd/tool/main_test.go");
-    assert.equal(cliNode.subject_files.some((s) => s.file.startsWith("services/api/")), false);
-    // 7. Package-main unexported non-trivial command surfaced in uncalled_prod_symbols
+    assert.equal(cliNode.exercises.files.some((s) => s.file.startsWith("services/api/")), false);
+    // 8. Package-main unexported non-trivial command surfaced in uncalled_prod_symbols
     assert.equal(
-      g.uncalled_prod_symbols.some((u) => u.file === "cli/cmd/tool/main.go" && u.name === "newUncalledSubcommand"),
+      g.leads.reachability.uncalled_prod_symbols.some((u) => u.file === "cli/cmd/tool/main.go" && u.name === "newUncalledSubcommand"),
       true,
     );
-    // 8. Nested TS module key preserves full directory path instead of collapsing to "services/console"
+    // 9. Nested TS module key preserves full directory path, `= {}` param does not truncate helper span, generic call `Badge<string>()` resolves
     const tsNode = g.test_files.find((f) => f.file === "services/console/ui/src/components/Badge.test.tsx");
-    assert.deepEqual(tsNode.tested_modules, ["services/console/ui/src/components"]);
+    const tsTest = g.tests.find((t) => t.id === tsNode.test_ids[0]);
+    assert.deepEqual(tsNode.exercises.modules, ["services/console/ui/src/components"]);
+    assert.equal(tsTest.exercises.calls.includes("Badge"), true);
+    assert.equal(tsTest.fixtures.local.some((h) => h.name === "makeBadgeProps"), true);
+  });
+});
+
+test("separates data vs logic fixtures, stratifies baselines by (language, kind), and exempts loop-driven tests from linear size/LPA distortion", () => {
+  withTempRepo((dir) => {
+    writeFile(dir, "pkg/calc.go", "package pkg\nfunc Compute(x int) int { return x * 2 }\n");
+    writeFile(
+      dir,
+      "pkg/untested.go",
+      Array.from({ length: 18 }, (_, i) => (i === 0 ? "package pkg" : `func orphan_${i}(x int) int { return x + ${i} }`)).join("\n"),
+    );
+
+    // Table-driven Go test with 90 lines of cases + 1 loop assertion -> has_loop = true -> NOT flagged as size/sparse outlier
+    const tableRows = Array.from({ length: 85 }, (_, i) => `    {in: ${i}, want: ${i * 2}},`).join("\n");
+    writeFile(
+      dir,
+      "pkg/table_test.go",
+      [
+        "package pkg",
+        'import "testing"',
+        "func TestCompute_Table(t *testing.T) {",
+        "  cases := []struct{ in, want int }{",
+        tableRows,
+        "  }",
+        "  for _, tc := range cases {",
+        "    if Compute(tc.in) != tc.want { t.Errorf(\"mismatch\") }",
+        "  }",
+        "}",
+      ].join("\n"),
+    );
+
+    // File with a pure static data fixture (control_flow = 0) vs an executable logic fixture (control_flow >= 3) + unused dead fixture
+    const dataBody = Array.from({ length: 70 }, (_, i) => `  v${i} := ${i}`).join("\n");
+    const logicBody = [
+      "  if a > 0 { _ = a }",
+      "  for i := 0; i < 3; i++ { _ = i }",
+      "  switch a { case 1: _ = 1 }",
+      "  if a == 2 { _ = 2 }",
+      ...Array.from({ length: 75 }, (_, i) => `  x${i} := ${i}`),
+    ].join("\n");
+    writeFile(
+      dir,
+      "pkg/fixtures_check_test.go",
+      [
+        "package pkg",
+        'import "testing"',
+        "func staticFixtureData() int {",
+        dataBody,
+        "  return v0",
+        "}",
+        "func executableLogicHarness(a int) int {",
+        logicBody,
+        "  return x0",
+        "}",
+        "func unusedDeadHelper() {",
+        Array.from({ length: 20 }, (_, i) => `  u${i} := ${i}`).join("\n"),
+        "  _ = u0",
+        "}",
+        "func TestUsesBoth(t *testing.T) {",
+        "  _ = staticFixtureData()",
+        "  _ = executableLogicHarness(1)",
+        "  if Compute(1) != 2 { t.Errorf(\"bad\") }",
+        "}",
+      ].join("\n"),
+    );
+
+    const cfg = loadConfig(dir);
+    const fp = measureFootprint(cfg, { scanAll: true });
+    const g = fp.test_graph;
+
+    // 1. Table-driven test marked has_loop=true and NOT misclassified as a sparse or linear size outlier
+    const tableFile = g.test_files.find((f) => f.file === "pkg/table_test.go");
+    const tableTest = g.tests.find((t) => t.id === tableFile.test_ids[0]);
+    assert.equal(tableTest.has_loop, true);
+    assert.equal(
+      g.leads.verification.sparse_verification_outliers.some((o) => o.name === "TestCompute_Table"),
+      false,
+    );
+    assert.equal(
+      g.leads.fixtures_and_scope.size_outliers.some((o) => o.name === "TestCompute_Table"),
+      false,
+    );
+
+    // 2. Data fixture vs logic fixture separated by pure grammar control-flow count
+    const fixFile = g.test_files.find((f) => f.file === "pkg/fixtures_check_test.go");
+    assert.equal(fixFile.fixtures.data_loc > 60, true);
+    assert.equal(fixFile.fixtures.logic_loc > 70, true);
+    assert.equal(
+      g.leads.fixtures_and_scope.logic_fixture_outliers.some((o) => o.name === "executableLogicHarness"),
+      true,
+    );
+    assert.equal(
+      g.leads.fixtures_and_scope.logic_fixture_outliers.some((o) => o.name === "staticFixtureData"),
+      false,
+    );
+
+    // 3. Unused local fixture detected
+    assert.equal(
+      g.leads.fixtures_and_scope.unused_local_fixtures.some((u) => u.name === "unusedDeadHelper"),
+      true,
+    );
+
+    // 4. Untested prod file surfaced in reachability leads
+    assert.equal(
+      g.leads.reachability.untested_prod_files.some((u) => u.file === "pkg/untested.go"),
+      true,
+    );
+
+    // 5. CLI human-readable footprint summary prints Graph (v9)
+    const humanOut = execFileSync(CLI_BIN, ["footprint", "--all", "--root", dir], { encoding: "utf8" });
+    assert.match(humanOut, /Graph \(v9\):/);
+  });
+});
+
+test("prevents phantom cross-package/method edges, cross-language collisions, and false positives on const/callback tests", () => {
+  withTempRepo((dir) => {
+    writeFile(dir, "go.mod", "module example.com/app\n");
+    writeFile(dir, "internal/sched/service.go", "package sched\ntype Service struct{}\nfunc New() *Service { return &Service{} }\nfunc (s *Service) Run() {}\n");
+    writeFile(dir, "internal/sched/alloc.go", "package sched\nfunc allocate(n int) int { return n }\n");
+    writeFile(dir, "internal/waitlist/handler.go", "package waitlist\nfunc Handler() {}\n");
+    writeFile(dir, "internal/record/a.go", "package record\ntype A struct{}\n");
+    writeFile(dir, "internal/record/b.go", "package record\ntype B struct{}\n");
+    writeFile(
+      dir,
+      "internal/sched/alloc_test.go",
+      [
+        "package sched",
+        'import ("testing"; "example.com/app/internal/record")',
+        "func TestAlloc(t *testing.T) {",
+        "  _ = record.A{}",
+        "  _ = uuid.New()",
+        "  _ = svc.Handler()",
+        "  if allocate(1) != 1 { t.Fatal(\"bad\") }",
+        "}",
+      ].join("\n"),
+    );
+    // Go package-private *_test.go helper vs TS helper sharing the same name (must NOT collide cross-language or mark Go *_test.go as importable shared)
+    writeFile(
+      dir,
+      "internal/dispatch/fixtures_test.go",
+      [
+        "package dispatch_test",
+        "type flowFixture struct{}",
+        "func (flowFixture) Run() { if true { _ = 1 } }",
+        "var _ Provider = (*flowFixture)(nil)",
+      ].join("\n"),
+    );
+    writeFile(dir, "ui/src/routes.ts", "export const routes = ['/a', '/b'];\nexport function parseLine(s: string) { return s.trim(); }\n");
+    writeFile(
+      dir,
+      "ui/src/routes.test.ts",
+      [
+        'import { routes, parseLine } from "./routes";',
+        "function flowFixture() { return {}; }",
+        "const list = routes.slice();",
+        'it("checks routes", () => { expect(list.length).toBe(2); });',
+        'it("maps callback", () => { expect([" a "].map(parseLine)).toEqual(["a"]); });',
+      ].join("\n"),
+    );
+
+    const fp = measureFootprint(loadConfig(dir), { scanAll: true });
+    const g = fp.test_graph;
+
+    // 1. uuid.New() does not hit sched/service.go::New; unimported waitlist::Handler is never hit; record/b.go is not falsely marked tested
+    const allocNode = g.test_files.find((f) => f.file === "internal/sched/alloc_test.go");
+    assert.equal(allocNode.exercises.modules.includes("internal/waitlist"), false);
+    assert.equal(allocNode.exercises.files.some((s) => s.file === "internal/sched/service.go"), false);
+    assert.equal(allocNode.exercises.files.some((s) => s.file === "internal/record/b.go"), false);
+
+    // 2. Go flowFixture does not collide with TS flowFixture; Go *_test.go is excluded from importable existing_scaffolding
+    assert.equal(g.leads.fixtures_and_scope.redeclared_fixtures.some((r) => r.symbol === "flowFixture"), false);
+    assert.equal(fp.existing_scaffolding.some((h) => h.file === "internal/dispatch/fixtures_test.go"), false);
+
+    // 3. Go `var _ Provider = (*flowFixture)(nil)` measures struct + method LOC (> 1), not just the 1-line `var _`
+    const dispNode = buildOrUpdateTestGraph(loadConfig(dir)).files["internal/dispatch/fixtures_test.go"];
+    assert.equal(dispNode.interface_doubles[0].loc >= 2, true);
+    assert.equal(dispNode.interface_doubles[0].control_flow >= 1, true);
+
+    // 4. TS `export const routes` and callback ref `.map(parseLine)` both resolve EXERCISES -> 0 zero_exercise_tests
+    assert.equal(
+      g.leads.reachability.zero_exercise_tests.some((z) => z.file === "ui/src/routes.test.ts"),
+      false,
+    );
+
+    // 5. Hash-pinned signal annotations suppress reviewed benign signals and auto-invalidate on file edit
+    writeFile(
+      dir,
+      "ui/src/clock.test.ts",
+      'import { parseLine } from "./routes";\nit("uses clock fixture", () => { const t = Date.now(); expect(parseLine("x")).toBe("x"); void t; });\n',
+    );
+    const beforeAnn = JSON.parse(
+      execFileSync(CLI_BIN, ["footprint", "--all", "--save-graph", "--root", dir, "--json"], { encoding: "utf8" }),
+    );
+    const resSignal = beforeAnn.test_graph.leads.isolation_and_doubles.resource_exposures.find((r) => r.file === "ui/src/clock.test.ts");
+    assert.equal(resSignal.signal_key, "resource:ui/src/clock.test.ts:uses clock fixture");
+
+    const auditPayload = writeFile(
+      dir,
+      "audit-out.json",
+      JSON.stringify({
+        findings: [],
+        dismissed_signals: [
+          {
+            signal_key: resSignal.signal_key,
+            files: ["ui/src/clock.test.ts"],
+            verdict: "benign",
+            note: "Fixture timestamp only",
+          },
+        ],
+      }),
+    );
+    const ledgerRes = JSON.parse(
+      execFileSync(CLI_BIN, ["ledger", "add", auditPayload, "--root", dir, "--json"], { encoding: "utf8" }),
+    );
+    assert.equal(ledgerRes.annotated_signals.length, 1);
+    assert.equal(ledgerRes.annotated_signals[0].key, "resource:ui/src/clock.test.ts:uses clock fixture");
+    const afterAnn = JSON.parse(
+      execFileSync(CLI_BIN, ["footprint", "--all", "--root", dir, "--json"], { encoding: "utf8" }),
+    );
+    assert.equal(afterAnn.test_graph.leads.isolation_and_doubles.resource_exposures.some((r) => r.file === "ui/src/clock.test.ts"), false);
+    assert.equal(afterAnn.test_graph.summary.annotated_benign, 1);
+
+    // Editing the pinned file invalidates its hash and automatically re-surfaces the signal
+    writeFile(
+      dir,
+      "ui/src/clock.test.ts",
+      'import { parseLine } from "./routes";\nit("uses clock fixture 2", () => { const t = Date.now(); expect(parseLine("y")).toBe("y"); void t; });\n',
+    );
+    const afterEdit = JSON.parse(
+      execFileSync(CLI_BIN, ["footprint", "--all", "--root", dir, "--json"], { encoding: "utf8" }),
+    );
+    assert.equal(afterEdit.test_graph.leads.isolation_and_doubles.resource_exposures.some((r) => r.file === "ui/src/clock.test.ts"), true);
+    assert.equal(afterEdit.test_graph.summary.annotated_benign, 0);
+
+    // 6. *Fixtures.ts is classified as test_helper (not prod), and TS unexported local functions do not collide across sibling test files
+    writeFile(dir, "ui/src/agents/testFixtures.ts", "export function makeAgent() { return { id: 'a1' }; }\n");
+    writeFile(
+      dir,
+      "ui/src/agents/AgentA.test.tsx",
+      'import { makeAgent } from "./testFixtures";\nfunction queue() { return makeAgent(); }\nit("a", () => { expect(queue().id).toBe("a1"); });\n',
+    );
+    writeFile(
+      dir,
+      "ui/src/agents/AgentB.test.tsx",
+      'import { makeAgent } from "./testFixtures";\nfunction other() { return makeAgent(); }\nit("b", () => { const q = other(); expect(q.id).toBe("a1"); });\n',
+    );
+    const fixFp = measureFootprint(loadConfig(dir), { scanAll: true });
+    assert.equal(fixFp.existing_scaffolding.some((h) => h.file === "ui/src/agents/testFixtures.ts"), true);
+    assert.equal(
+      fixFp.test_graph.leads.fixtures_and_scope.shared_fixture_fan_in.some((f) => f.fixture.includes("AgentA.test.tsx::queue")),
+      false,
+    );
+
+    // 7. --has-coverage omits redundant static untested/uncalled reachability leads while preserving structural leads & test-budgeted audit_shards
+    const covMode = JSON.parse(
+      execFileSync(CLI_BIN, ["footprint", "--all", "--has-coverage", "--root", dir, "--json"], { encoding: "utf8" }),
+    );
+    assert.deepEqual(covMode.test_graph.leads.reachability.untested_prod_files, []);
+    assert.deepEqual(covMode.test_graph.leads.reachability.uncalled_prod_symbols, []);
+    assert.equal(covMode.test_graph.audit_shards.length >= 1, true);
+    assert.equal(covMode.test_graph.audit_shards.every((s) => s.test_count <= 20), true);
+  });
+});
+
+test("detects unreset shared state, unpaired env/timer mutations, per-test interaction-only weak cases, and DOUBLES x IMPORTS reachability", () => {
+  withTempRepo((dir) => {
+    writeFile(dir, "ui/package.json", '{"name":"ui"}\n');
+    writeFile(dir, "go.mod", "module example.com/demo\n");
+    writeFile(dir, "ui/src/api/client.ts", "export const transport = {};\n");
+    writeFile(dir, "ui/src/api/service.ts", 'import { transport } from "@/api/client";\nexport function fetchItem() { return transport; }\n');
+    writeFile(dir, "ui/src/context/AuthContext.tsx", "export function useAuth() { return { user: 'a' }; }\n");
+    writeFile(dir, "ui/src/components/Button.tsx", "export function Button() { return null; }\n");
+    writeFile(dir, "ui/src/components/NavList.tsx", 'import { useNavigate } from "react-router-dom";\nexport function NavList() { return useNavigate(); }\n');
+    writeFile(
+      dir,
+      "ui/src/components/index.ts",
+      'export { Button } from "@/components/Button";\nexport { NavList } from "@/components/NavList";\n',
+    );
+    writeFile(
+      dir,
+      "ui/src/PageA.tsx",
+      'import { useParams } from "react-router-dom";\nimport { Button } from "@/components";\nimport { fetchItem } from "@/api/service";\nexport default function PageA() { void useParams(); void Button(); return fetchItem(); }\n',
+    );
+    writeFile(
+      dir,
+      "ui/src/PageB.tsx",
+      'import { useNavigate } from "react-router-dom";\nexport default function PageB() { const nav = useNavigate(); return nav; }\n',
+    );
+
+    // PageA.test.tsx:
+    //  - 2 hoisted mocks, 0 beforeEach -> unreset_shared_state (no_reset_hook)
+    //  - fake timers without afterEach/finally -> unpaired_env_mutations (unpaired_fake_timers)
+    //  - vi.stubGlobal without unstubAllGlobals -> unpaired_env_mutations (unrestored_global_stub)
+    //  - mocks @/context/AuthContext (never imported in PageA closure) -> unreached_doubles
+    //  - partially mocks react-router-dom::useNavigate (PageA only imports useParams) -> unreached_doubles
+    //  - mocks @/api/client (reached transitively via PageA -> service -> client) -> sut_reaches: true
+    //  - one >=12 LOC interaction-only test case -> weak_test_cases
+    writeFile(
+      dir,
+      "ui/src/PageA.test.tsx",
+      [
+        'import { describe, expect, it, vi } from "vitest";',
+        'const { save, remove } = vi.hoisted(() => ({ save: vi.fn(), remove: vi.fn() }));',
+        'vi.mock("@/api/client", () => ({ transport: {} }));',
+        'vi.mock("@/context/AuthContext", () => ({ useAuth: () => ({}) }));',
+        'vi.mock("react-router-dom", async () => {',
+        '  const actual = await vi.importActual("react-router-dom");',
+        '  return { ...actual, useNavigate: () => vi.fn() };',
+        '});',
+        'import PageA from "@/PageA";',
+        'describe("PageA", () => {',
+        '  it("only checks spy interaction on mutation", async () => {',
+        '    vi.useFakeTimers();',
+        '    vi.stubGlobal("ResizeObserver", class {});',
+        '    const x = PageA();',
+        '    save(x);',
+        '    const a = 1;',
+        '    const b = 2;',
+        '    const c = a + b;',
+        '    void c;',
+        '    vi.useRealTimers();',
+        '    expect(save).toHaveBeenCalledWith(x);',
+        '  });',
+        '  it("reads state", () => {',
+        '    remove();',
+        '    expect(PageA()).toBeTruthy();',
+        '  });',
+        '});',
+      ].join("\n") + "\n",
+    );
+
+    // PageB.test.tsx:
+    //  - partial mock reset (resets alpha, forgets beta) -> unreset_shared_state (partial_reset)
+    //  - properly paired fake timers in afterEach -> NO unpaired_fake_timers
+    //  - partially mocks react-router-dom::useNavigate AND PageB imports useNavigate -> sut_reaches: true (NOT unreached!)
+    writeFile(
+      dir,
+      "ui/src/PageB.test.tsx",
+      [
+        'import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";',
+        'const { alpha, beta } = vi.hoisted(() => ({ alpha: vi.fn(), beta: vi.fn() }));',
+        'vi.mock("react-router-dom", async () => {',
+        '  const actual = await vi.importActual("react-router-dom");',
+        '  return { ...actual, useNavigate: () => alpha };',
+        '});',
+        'import PageB from "@/PageB";',
+        'describe("PageB", () => {',
+        '  beforeEach(() => {',
+        '    alpha.mockReset();',
+        '  });',
+        '  afterEach(() => {',
+        '    vi.useRealTimers();',
+        '  });',
+        '  it("one", () => { vi.useFakeTimers(); alpha(); expect(PageB()).toBeTruthy(); });',
+        '  it("two", () => { beta(); expect(PageB()).toBeTruthy(); });',
+        '});',
+      ].join("\n") + "\n",
+    );
+
+    // Go: t.Setenv auto-restores (NOT flagged); os.Setenv without defer/t.Cleanup IS flagged
+    writeFile(dir, "pkg/env.go", "package pkg\nfunc Read() string { return \"x\" }\n");
+    writeFile(
+      dir,
+      "pkg/env_clean_test.go",
+      'package pkg\nimport "testing"\nfunc TestClean(t *testing.T) { t.Setenv("K", "1"); if Read() == "" { t.Fatal("empty") } }\n',
+    );
+    writeFile(
+      dir,
+      "pkg/env_dirty_test.go",
+      'package pkg\nimport ("os"; "testing")\nfunc TestDirty(t *testing.T) { _ = os.Setenv("K", "1"); if Read() == "" { t.Fatal("empty") } }\n',
+    );
+
+    const fp = measureFootprint(loadConfig(dir), { scanAll: true });
+    const iso = fp.test_graph.leads.isolation_and_doubles;
+    const ver = fp.test_graph.leads.verification;
+
+    // 1. unreset_shared_state: PageA (no_reset_hook) & PageB (partial_reset missing beta) with coupled test IDs
+    const pageAState = iso.unreset_shared_state.find((x) => x.file === "ui/src/PageA.test.tsx");
+    assert.equal(pageAState?.reason, "no_reset_hook");
+    assert.equal(pageAState?.coupled_tests.some((c) => c.test_id === "ui/src/PageA.test.tsx::only checks spy interaction on mutation"), true);
+    const pageBState = iso.unreset_shared_state.find((x) => x.file === "ui/src/PageB.test.tsx");
+    assert.equal(pageBState?.reason, "partial_reset");
+    assert.deepEqual(pageBState?.unreset_handles.map((h) => h.name), ["beta"]);
+
+    // 2. unpaired_env_mutations attributed to exact Test node: PageA flagged, PageB clean, Go dirty flagged, Go t.Setenv clean
+    assert.equal(
+      iso.unpaired_env_mutations.some(
+        (x) => x.test_id === "ui/src/PageA.test.tsx::only checks spy interaction on mutation" && x.kind === "unpaired_fake_timers",
+      ),
+      true,
+    );
+    assert.equal(
+      iso.unpaired_env_mutations.some(
+        (x) => x.test_id === "ui/src/PageA.test.tsx::only checks spy interaction on mutation" && x.kind === "unrestored_global_stub",
+      ),
+      true,
+    );
+    assert.equal(iso.unpaired_env_mutations.some((x) => x.file === "ui/src/PageB.test.tsx"), false);
+    assert.equal(
+      iso.unpaired_env_mutations.some((x) => x.test_id === "pkg/env_dirty_test.go::TestDirty" && x.kind === "unrestored_env_mutation"),
+      true,
+    );
+    assert.equal(iso.unpaired_env_mutations.some((x) => x.file === "pkg/env_clean_test.go"), false);
+
+    // 3. interaction_heavy_tests: per-test scoring catches PageA's first test individually without file averaging
+    assert.equal(
+      ver.interaction_heavy_tests.some(
+        (x) => x.test_id === "ui/src/PageA.test.tsx::only checks spy interaction on mutation" && x.kind === "interaction_only",
+      ),
+      true,
+    );
+    assert.equal(
+      ver.interaction_heavy_tests.some((x) => x.test_id === "ui/src/PageA.test.tsx::reads state"),
+      false,
+    );
+
+    // 4. unreached_doubles + target_reachability + per-test doubles_used & file reference test_ids
+    assert.equal(iso.unreached_doubles.some((x) => x.file === "ui/src/PageA.test.tsx" && x.target === "@/context/AuthContext"), true);
+    assert.equal(
+      iso.unreached_doubles.some((x) => x.file === "ui/src/PageA.test.tsx" && x.target === "react-router-dom" && x.symbols.includes("useNavigate")),
+      true,
+    );
+    assert.equal(iso.unreached_doubles.some((x) => x.file === "ui/src/PageA.test.tsx" && x.target === "@/api/client"), false);
+    assert.equal(iso.unreached_doubles.some((x) => x.file === "ui/src/PageB.test.tsx"), false);
+    const pageBReport = fp.test_graph.test_files.find((f) => f.file === "ui/src/PageB.test.tsx");
+    assert.deepEqual(pageBReport.test_ids, ["ui/src/PageB.test.tsx::one", "ui/src/PageB.test.tsx::two"]);
+    const navReach = pageBReport.doubles.target_reachability.find((r) => r.target === "react-router-dom");
+    assert.equal(navReach?.sut_reaches, true);
+    assert.deepEqual(navReach?.reached_in, ["ui/src/PageB.tsx"]);
+    const pageATest1 = fp.test_graph.tests.find((t) => t.id === "ui/src/PageA.test.tsx::only checks spy interaction on mutation");
+    assert.equal(pageATest1.doubles_used.includes("save"), true);
+    assert.equal(pageATest1.unpaired_env_mutations.length, 2);
+
+    // 5. Large test file (> 20 tests) splits cleanly across test-granularity audit_shards
+    const manyTests = Array.from({ length: 25 }, (_, i) => `it("case ${i}", () => { expect(${i}).toBe(${i}); });`).join("\n");
+    writeFile(dir, "ui/src/Many.test.tsx", `import { expect, it } from "vitest";\n${manyTests}\n`);
+    const shardedFp = measureFootprint(loadConfig(dir), { targets: ["ui/src/Many.test.tsx"] });
+    assert.equal(shardedFp.test_graph.audit_shards.length, 2);
+    assert.equal(shardedFp.test_graph.audit_shards[0].test_count, 20);
+    assert.equal(shardedFp.test_graph.audit_shards[1].test_count, 5);
+
+    // 6. Parameterized it.each / test.each / it.for and multiline it() spans are indexed in test_graph.tests with has_loop=true
+    writeFile(
+      dir,
+      "ui/src/Param.test.tsx",
+      [
+        'import { expect, it, test } from "vitest";',
+        'it.each([',
+        '  { name: "a", val: 1 },',
+        '  { name: "b", val: 2 },',
+        '])(',
+        '  "handles $name case",',
+        '  ({ val }) => {',
+        '    expect(val).toBeGreaterThan(0);',
+        '  },',
+        ');',
+        'test.for(["x", "y"])("for %s", (v) => { expect(v).toBeTruthy(); });',
+        'it(',
+        '  "multiline title",',
+        '  () => { expect(true).toBe(true); },',
+        ');',
+      ].join("\n") + "\n",
+    );
+    const paramFp = measureFootprint(loadConfig(dir), { targets: ["ui/src/Param.test.tsx"] });
+    assert.deepEqual(
+      paramFp.test_graph.tests.map((t) => ({ name: t.name, has_loop: t.has_loop })),
+      [
+        { name: "handles $name case", has_loop: true },
+        { name: "for %s", has_loop: true },
+        { name: "multiline title", has_loop: false },
+      ],
+    );
+
+    // 7. Runtime --coverage overlay attaches exact line/symbol coverage to Prod nodes, reachability leads, and audit_shards.coverage_gaps
+    writeFile(
+      dir,
+      "ui/src/Uncov.tsx",
+      [
+        "export function coveredFn() {",
+        "  return 1;",
+        "}",
+        "export function deadFn(x: number) {",
+        "  if (x > 0) return x;",
+        "  return 0;",
+        "}",
+      ].join("\n") + "\n",
+    );
+    writeFile(
+      dir,
+      "ui/coverage/lcov.info",
+      [
+        "SF:src/PageB.tsx",
+        "DA:1,1",
+        "DA:2,1",
+        "LF:2",
+        "LH:2",
+        "end_of_record",
+        "SF:src/Uncov.tsx",
+        "DA:1,1",
+        "DA:2,1",
+        "DA:4,0",
+        "DA:5,0",
+        "DA:6,0",
+        "LF:5",
+        "LH:2",
+        "BRF:2",
+        "BRH:0",
+        "end_of_record",
+      ].join("\n") + "\n",
+    );
+    const covOverlayOut = JSON.parse(
+      execFileSync(
+        CLI_BIN,
+        ["footprint", "ui/src", "--coverage", "ui/coverage/lcov.info", "--root", dir, "--json"],
+        { encoding: "utf8" },
+      ),
+    );
+    const cg = covOverlayOut.test_graph;
+    assert.equal(cg.coverage_overlay.files_matched, 2);
+    assert.deepEqual(cg.leads.reachability.untested_prod_files, []);
+    assert.deepEqual(cg.leads.reachability.uncalled_prod_symbols, []);
+    const uncovFile = cg.leads.reachability.uncovered_prod_files.find((u) => u.file === "ui/src/Uncov.tsx");
+    assert.equal(uncovFile?.line_pct, 40);
+    assert.deepEqual(uncovFile?.uncovered_lines, ["4-6"]);
+    assert.equal(
+      cg.leads.reachability.uncovered_prod_symbols.some((s) => s.file === "ui/src/Uncov.tsx" && s.name === "deadFn"),
+      true,
+    );
+    assert.equal(
+      cg.audit_shards.some((sh) => sh.coverage_gaps?.unexercised_prod_files.some((u) => u.file === "ui/src/Uncov.tsx")),
+      true,
+    );
+
+    // 8. clearAllMocks-only with *Once queues, conditional_test_logic, manual_unmount_chain, and mocked-child BFS stop
+    writeFile(dir, "ui/src/api/clients.ts", "export const aClient = {}; export const bClient = {};\n");
+    writeFile(dir, "ui/src/ChildWidget.tsx", 'import { bClient } from "@/api/clients"; export function ChildWidget() { return bClient; }\n');
+    writeFile(
+      dir,
+      "ui/src/ParentView.tsx",
+      'import { aClient } from "@/api/clients"; import { ChildWidget } from "@/ChildWidget"; export function ParentView() { return [aClient, ChildWidget()]; }\n',
+    );
+    writeFile(
+      dir,
+      "ui/src/ParentView.test.tsx",
+      [
+        'import { beforeEach, describe, expect, it, vi } from "vitest";',
+        'const { loadA } = vi.hoisted(() => ({ loadA: vi.fn() }));',
+        'vi.mock("@/api/clients", () => ({ aClient: { loadA }, bClient: { loadB: vi.fn() } }));',
+        'vi.mock("@/ChildWidget", () => ({ ChildWidget: () => null }));',
+        'import { ParentView } from "@/ParentView";',
+        'describe("ParentView", () => {',
+        '  beforeEach(() => { vi.clearAllMocks(); });',
+        '  it("branches and unmounts mid-test", () => {',
+        '    loadA.mockResolvedValueOnce(1);',
+        '    const flag = Boolean(ParentView());',
+        '    if (flag) { loadA(); }',
+        '    const view = { unmount() {} };',
+        '    view.unmount();',
+        '    expect(flag).toBe(true);',
+        '  });',
+        '  it("second test", () => { expect(ParentView()).toBeTruthy(); });',
+        '});',
+      ].join("\n") + "\n",
+    );
+    const smellFp = measureFootprint(loadConfig(dir), { targets: ["ui/src"] });
+    const sIso = smellFp.test_graph.leads.isolation_and_doubles;
+    const sFix = smellFp.test_graph.leads.fixtures_and_scope;
+    assert.equal(
+      sIso.unreset_shared_state.some((x) => x.file === "ui/src/ParentView.test.tsx" && x.reason === "clear_only_with_once_queue"),
+      true,
+    );
+    assert.equal(
+      sIso.unreached_doubles.some(
+        (x) => x.file === "ui/src/ParentView.test.tsx" && x.target === "@/api/clients" && x.symbols.includes("bClient"),
+      ),
+      true,
+    );
+    assert.equal(
+      sFix.conditional_test_logic.some((x) => x.test_id === "ui/src/ParentView.test.tsx::branches and unmounts mid-test"),
+      true,
+    );
+    assert.equal(
+      sFix.chained_test_scenarios.some((x) => x.test_id === "ui/src/ParentView.test.tsx::branches and unmounts mid-test"),
+      true,
+    );
+  });
+});
+
+test("handles Rust char literals, absolute inline lines, crate/super imports, impl methods, Go aliases/Load, and Rust/Go hygiene", () => {
+  withTempRepo((dir) => {
+    writeFile(dir, "crates/svc/Cargo.toml", '[package]\nname = "svc"\nversion = "0.1.0"\n');
+    writeFile(
+      dir,
+      "crates/svc/src/helper.rs",
+      `pub fn normalize_key(s: &str) -> String { s.trim().to_owned() }\n`,
+    );
+    writeFile(
+      dir,
+      "crates/svc/src/wire.rs",
+      [
+        `use crate::helper::normalize_key;`,
+        `pub const QUOTE_BYTE: u8 = b'"';`,
+        `pub fn encode_seg(s: &str) -> String { normalize_key(s) }`,
+        `pub struct Guard;`,
+        `#[cfg(test)]`,
+        `mod tests {`,
+        `  use super::*;`,
+        `  use std::sync::Mutex;`,
+        `  static SHARED: Mutex<u32> = Mutex::new(0);`,
+        `  impl Drop for Guard {`,
+        `    fn drop(&mut self) {}`,
+        `  }`,
+        `  #[test]`,
+        `  fn encodes_and_skips_if_let() {`,
+        `    *SHARED.lock().unwrap() += 1;`,
+        `    let res = Some(encode_seg("ok"));`,
+        `    if let Some(v) = res {`,
+        `      assert_eq!(v, "ok");`,
+        `    }`,
+        `  }`,
+        `  #[test]`,
+        `  fn mutates_shared_and_env() {`,
+        `    *SHARED.lock().unwrap() += 2;`,
+        `    std::env::set_var("LEAK_RUST", "1");`,
+        `    assert_eq!(encode_seg("hi"), "hi");`,
+        `  }`,
+        `}`,
+      ].join("\n") + "\n",
+    );
+
+    writeFile(dir, "services/svc/go.mod", "module github.com/acme/svc\n\ngo 1.23\n");
+    writeFile(dir, "services/svc/internal/cfg/cfg.go", "package cfg\nfunc Load() int { return 42 }\n");
+    writeFile(
+      dir,
+      "services/svc/internal/cfg/cfg_test.go",
+      [
+        "package cfg",
+        'import ("os"; "testing")',
+        "func TestLoadWithCleanup(t *testing.T) {",
+        '  os.Setenv("A", "1")',
+        '  t.Cleanup(func() { os.Unsetenv("A") })',
+        '  if Load() != 42 { t.Fatal("bad") }',
+        "}",
+        "func TestLoadUnpairedEnvAndBranch(t *testing.T) {",
+        '  os.Setenv("B", "2")',
+        "  v := Load()",
+        "  if v > 0 {",
+        "    v += 1",
+        "  }",
+        '  if v != 43 { t.Fatal("bad") }',
+        "}",
+      ].join("\n") + "\n",
+    );
+    writeFile(dir, "services/svc/internal/auth/session/session.go", "package session\nfunc LoadClaimData() bool { return true }\n");
+    writeFile(
+      dir,
+      "services/svc/internal/auth/claims_test.go",
+      [
+        "package auth_test",
+        "import (",
+        '  "testing"',
+        '  identity "github.com/acme/svc/internal/auth/session"',
+        ")",
+        "func TestAliasedImport(t *testing.T) {",
+        '  if !identity.LoadClaimData() { t.Fatal("bad") }',
+        "}",
+      ].join("\n") + "\n",
+    );
+
+    const fp = measureFootprint(loadConfig(dir), { scanAll: true });
+    const tg = fp.test_graph;
+
+    const wireTest = tg.tests.find((t) => t.id === "crates/svc/src/wire.rs::encodes_and_skips_if_let");
+    assert.ok(wireTest);
+    assert.equal(wireTest.line, 13);
+    assert.equal(wireTest.exercises.calls.includes("encode_seg"), true);
+
+    assert.equal(
+      tg.leads.fixtures_and_scope.redeclared_fixtures.some((r) => r.symbol === "drop"),
+      false,
+    );
+
+    assert.equal(
+      tg.leads.fixtures_and_scope.conditional_test_logic.some(
+        (c) => c.test_id === "crates/svc/src/wire.rs::encodes_and_skips_if_let",
+      ),
+      true,
+    );
+    const rustShared = tg.leads.isolation_and_doubles.unreset_shared_state.find((x) => x.file === "crates/svc/src/wire.rs");
+    assert.ok(rustShared);
+    assert.equal(rustShared.coupled_tests.length, 2);
+    assert.equal(
+      tg.leads.isolation_and_doubles.unpaired_env_mutations.some(
+        (e) => e.test_id === "crates/svc/src/wire.rs::mutates_shared_and_env",
+      ),
+      true,
+    );
+
+    const goLoadTest = tg.tests.find((t) => t.id === "services/svc/internal/cfg/cfg_test.go::TestLoadWithCleanup");
+    assert.equal(goLoadTest.exercises.calls.includes("Load"), true);
+    const goAliasTest = tg.tests.find((t) => t.id === "services/svc/internal/auth/claims_test.go::TestAliasedImport");
+    assert.equal(goAliasTest.exercises.calls.includes("LoadClaimData"), true);
+
+    assert.equal(
+      tg.leads.isolation_and_doubles.unpaired_env_mutations.some(
+        (e) => e.test_id === "services/svc/internal/cfg/cfg_test.go::TestLoadUnpairedEnvAndBranch",
+      ),
+      true,
+    );
+    assert.equal(
+      tg.leads.isolation_and_doubles.unpaired_env_mutations.some(
+        (e) => e.test_id === "services/svc/internal/cfg/cfg_test.go::TestLoadWithCleanup",
+      ),
+      false,
+    );
+    assert.equal(
+      tg.leads.fixtures_and_scope.conditional_test_logic.some(
+        (c) => c.test_id === "services/svc/internal/cfg/cfg_test.go::TestLoadUnpairedEnvAndBranch",
+      ),
+      true,
+    );
+    assert.equal(
+      tg.leads.fixtures_and_scope.conditional_test_logic.some(
+        (c) => c.test_id === "services/svc/internal/cfg/cfg_test.go::TestLoadWithCleanup",
+      ),
+      false,
+    );
+
+    // 6. Monorepo Go coverprofile with module-prefixed paths overlays onto `services/svc/...` prod files
+    const goCovPath = writeFile(
+      dir,
+      "go-svc.cov",
+      [
+        "mode: set",
+        "github.com/acme/svc/internal/cfg/cfg.go:2.1,2.25 1 1",
+        "github.com/acme/svc/internal/auth/session/session.go:2.1,2.30 1 0",
+      ].join("\n") + "\n",
+    );
+    const goCovFp = JSON.parse(
+      execFileSync(CLI_BIN, ["footprint", "services/svc", "--coverage", goCovPath, "--root", dir, "--json"], {
+        encoding: "utf8",
+      }),
+    );
+    assert.equal(goCovFp.test_graph.coverage_overlay.files_matched, 2);
+    assert.equal(
+      goCovFp.test_graph.audit_shards.some((sh) =>
+        (sh.coverage_gaps?.exercised_uncovered || []).some((u) => u.file === "services/svc/internal/auth/session/session.go"),
+      ),
+      true,
+    );
   });
 });
