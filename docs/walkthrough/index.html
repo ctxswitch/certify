@@ -1,0 +1,547 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Walkthrough: Putting Certify to Work on Its Own Repo</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'%3E%3Crect x='3.5' y='3.5' width='17' height='17' rx='3.5' stroke='%23f1f5f9' stroke-width='2.2'/%3E%3Cpath d='M8 12.4L10.8 15.2L16.4 9.2' stroke='%232dd4bf' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <meta name="description" content="A real baseline-to-4/4 run of Certify on its own test suite—catching coverage blind spots, weak assertions, and a real branch regression during refactoring, then lifting line coverage from 79.9% to 98.4%." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Public+Sans:wght@400;500;600&family=Schibsted+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../styles.css?v=20261225b" />
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="../">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect x="3.5" y="3.5" width="17" height="17" rx="3.5" stroke="currentColor" stroke-width="2.1" />
+          <path d="M8 12.4L10.8 15.2L16.4 9.2" stroke="var(--accent-mark)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <span class="brand-name">certify</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="../#gaps">What it catches</a>
+        <a href="../#commands">Commands</a>
+        <a href="../#workflow">Workflow</a>
+        <a href="./" class="active" aria-current="page">Walkthrough</a>
+        <a href="../install/">Agent Guide</a>
+        <a href="https://ctxswitch.github.io/clarity/" target="_blank" rel="noopener">Clarity ↗</a>
+      </nav>
+
+      <div class="header-actions">
+        <a class="icon-toggle" href="https://github.com/ctxswitch/certify" target="_blank" rel="noopener" aria-label="GitHub repository" title="GitHub">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z" />
+          </svg>
+        </a>
+        <a class="header-cta" href="../install/">Install Guide</a>
+        <button id="mobile-menu-toggle" class="icon-toggle mobile-menu-btn" type="button" aria-expanded="false" aria-controls="mobile-nav" aria-label="Open navigation menu">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <line x1="4" y1="7" x2="20" y2="7" />
+            <line x1="4" y1="12" x2="20" y2="12" />
+            <line x1="4" y1="17" x2="20" y2="17" />
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <nav id="mobile-nav" class="mobile-nav" aria-label="Mobile navigation" hidden>
+      <div class="container mobile-nav-inner">
+        <a href="../">Overview</a>
+        <a href="../#gaps">What it catches</a>
+        <a href="../#commands">Commands</a>
+        <a href="../#workflow">Workflow</a>
+        <a href="./">Walkthrough</a>
+        <a href="../install/">Agent Guide</a>
+        <a href="https://ctxswitch.github.io/clarity/" target="_blank" rel="noopener">Clarity ↗</a>
+        <a href="https://github.com/ctxswitch/certify" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </nav>
+  </header>
+
+  <main id="main">
+    <!-- ===================================================================
+         HERO — Real Self-Audit Metrics Delta
+         =================================================================== -->
+    <section class="page-hero ex-hero">
+      <div class="container">
+        <div class="page-hero-head">
+          <h1 class="hero-title">Putting Certify to work on its own repo</h1>
+          <p class="hero-lede">
+            A real baseline-to-4/4 run—uncovering 10 test findings, catching a live regression during test cleanup, and lifting line coverage from 79.9% to 98.4%.
+          </p>
+        </div>
+
+        <div class="ex-delta-table-wrap">
+          <table class="ex-delta-table" aria-label="Before and after test-suite metrics">
+            <thead>
+              <tr>
+                <th scope="col">Metric</th>
+                <th scope="col">Before</th>
+                <th scope="col">After cleanup &amp; cover</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Certify rating (1–4, 4 best)</td>
+                <td><span class="ex-pill ex-pill-warn">3/4</span> (<code>0 P0 · 4 P1 · 6 P2</code>)</td>
+                <td><span class="ex-pill ex-pill-ok">4/4</span> (all 5 categories, <code>0</code> open)</td>
+              </tr>
+              <tr>
+                <td>Measured line coverage (LCOV)</td>
+                <td><code>79.90%</code> (<code>1,856 / 2,323</code> lines)</td>
+                <td><span class="ex-pill ex-pill-ok">98.36%</span> (<code>2,285 / 2,323</code> · <code>+429</code> lines)</td>
+              </tr>
+              <tr>
+                <td>Measured branch coverage</td>
+                <td><code>65.77%</code> (<code>341 / 515</code>)</td>
+                <td><code>77.47%</code> (<code>526 / 682</code>)</td>
+              </tr>
+              <tr>
+                <td>Measured function coverage</td>
+                <td><code>78.15%</code> (<code>93 / 119</code>)</td>
+                <td><code>96.77%</code> (<code>120 / 124</code>)</td>
+              </tr>
+              <tr>
+                <td>Files at 100% line coverage</td>
+                <td><code>2 / 11</code> files</td>
+                <td><code>9 / 11</code> files (<code>files.mjs</code> at <code>99.32%</code>)</td>
+              </tr>
+              <tr>
+                <td>Test suite structure</td>
+                <td><code>7</code> tests (3 overloaded grab-bag blocks)</td>
+                <td><code>15</code> focused per-contract tests (<code>0</code> mocks, <code>0</code> flakes)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <nav class="ex-toc" aria-label="Walkthrough stages">
+          <a href="#stage-init">1. Baseline &amp; setup bugs</a>
+          <a href="#stage-audit">2. Audit claims &amp; gaps</a>
+          <a href="#stage-strengthen">3. Phase 1: Strengthen</a>
+          <a href="#stage-cover">4. Phase 2: Cover gaps</a>
+          <a href="#stage-verify">5. Final 4/4 re-audit</a>
+        </nav>
+      </div>
+    </section>
+
+    <!-- ===================================================================
+         STAGE 1 — Initialize & Capture the LCOV Baseline
+         =================================================================== -->
+    <section class="section section-tinted" id="stage-init">
+      <div class="container">
+        <div class="ex-stage-head">
+          <div class="ex-stage-top">
+            <h2 class="section-title">1. Configure commands and capture baseline</h2>
+            <div class="ex-cmd-stack">
+              <code>/certify init</code>
+              <code>certify coverage summary</code>
+            </div>
+          </div>
+          <p class="section-sub">
+            Running <code>/certify init</code> and capturing the first native Node.js LCOV report immediately caught two real CLI bugs before the audit even started: <code>discover.mjs</code> appended Node's coverage flags <em>after</em> the test file path (causing Node 25 to skip writing <code>coverage/lcov.info</code>), and the default <code>**/coverage/**</code> ignore glob hid Certify's own <code>certify_cli/coverage/</code> source directory from footprint scanning. Fixing both first gave us a clean, reproducible baseline across all 11 files.
+          </p>
+        </div>
+
+        <div class="ex-split">
+          <div class="ex-terminal" aria-label="Agent session output for certify init and baseline capture">
+            <div class="ex-terminal-bar">
+              <span class="ex-terminal-title">Agent session · /certify init &amp; LCOV baseline</span>
+              <span class="ex-pill ex-pill-warn">Baseline · 79.90% lines</span>
+            </div>
+            <pre class="ex-terminal-body">&gt; /certify init
+Wrote .certify/config.json and .certify/ledger.json (suite: cli).
+
+$ node --test --experimental-test-coverage \
+    --test-reporter=lcov --test-reporter-destination=coverage/lcov.info \
+    scripts/tests/certify.test.mjs
+✔ 7/7 tests passing (506ms)
+
+$ certify coverage summary coverage/lcov.info
+Format: lcov | Files: 11 | Lines: 1856/2323 (79.90%)
+  discover.mjs   48.16%   doctor.mjs   60.00%   cli.mjs       59.42%
+  files.mjs      68.60%   config.mjs   88.48%   compare.mjs   89.37%
+  parsers.mjs    95.39%   ledger.mjs   97.22%   scoring.mjs  100.00%</pre>
+          </div>
+
+          <div class="ex-note-card">
+            <h3>What dogfooding setup caught immediately</h3>
+            <ul class="ex-list">
+              <li><strong>Node flag ordering bug:</strong> <code>node --test &lt;file&gt; --experimental-test-coverage</code> silently dropped the LCOV artifact. Inserting coverage flags directly after <code>node --test</code> fixed discovery for every Node repo.</li>
+              <li><strong>Over-broad ignore pattern:</strong> <code>**/coverage/**</code> skipped source modules inside <code>certify_cli/coverage/</code>; narrowing the default ignore to root <code>coverage/**</code> restored full visibility.</li>
+              <li><strong>Immutable baseline snapshot:</strong> Copying <code>coverage/lcov.info</code> to <code>.cache/certify/self-run/</code> locked the reference artifact before editing a single test.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================
+         STAGE 2 — Isolated Fresh-Context Suite Audit
+         =================================================================== -->
+    <section class="section" id="stage-audit">
+      <div class="container">
+        <div class="ex-stage-head">
+          <div class="ex-stage-top">
+            <h2 class="section-title">2. Audit claims, assertions, and coverage gaps</h2>
+            <div class="ex-cmd-stack">
+              <code>/certify audit</code>
+            </div>
+          </div>
+          <p class="section-sub">
+            <code>/certify audit</code> delegated inspection to a fresh read-only sub-agent with the parsed LCOV uncovered ranges, the test file, and all 10 production modules. It verified that the suite had zero duplicates (<code>redundancy 4/4</code>) and zero real sleeps or shared state (<code>reliability 4/4</code>—confirming the static <code>sleep</code>/<code>Date.now</code> hits were inert fixture strings), then surfaced ten concrete findings (<code>T1</code>–<code>T10</code>): four P1 coverage blind spots, four P2 coverage gaps, one mutation-hiding assertion weakness, and three overloaded grab-bag test blocks.
+          </p>
+        </div>
+
+        <div class="ex-terminal" aria-label="Agent session output for certify audit">
+          <div class="ex-terminal-bar">
+            <span class="ex-terminal-title">Agent session · /certify audit (fresh read-only sub-agent)</span>
+            <span class="ex-pill ex-pill-warn">Rating: 3/4 · 10 findings</span>
+          </div>
+          <pre class="ex-terminal-body">&gt; /certify audit
+
+Rating: 3/4 | 0 P0, 4 P1, 6 P2, 0 P3 | LCOV: 79.90% lines · 65.77% branches · 78.15% funcs
+  Proof:       coverage 2/4 · assertions 3/4
+  Efficiency:  redundancy 4/4 · signal 3/4
+  Reliability: reliability 4/4
+
+  T1  [P1] coverage    Git-aware .gitignore discovery, collectGitDiff &amp; target scoping at 0% (files.mjs)
+  T2  [P1] coverage    file_missing, newly covered file &amp; function-level delta gates untested (compare.mjs)
+  T3  [P1] coverage    7 of 10 runDoctor diagnostics &amp; healthy/P3-non-blocking rule untested (doctor.mjs)
+  T4  [P1] coverage    CLI subcommands (ledger, doctor, diff, footprint) &amp; error exits untested (cli.mjs)
+  T5  [P2] coverage    Node package.json precedence &amp; secondary manifests untested (discover.mjs)
+  T6  [P2] coverage    Istanbul coverage-summary.json, format hints &amp; error path untested (parsers.mjs)
+  T7  [P2] coverage    Non-stale finding check, openSummary loop &amp; ledger filters untested (ledger.mjs)
+  T8  [P2] coverage    Multi-suite suiteFor() specificity &amp; */? glob wildcards untested (config.mjs)
+  T9  [P2] assertions  reliability_signals.length === 2 masks deleting WALL_CLOCK_PATTERN
+  T10 [P2] signal      Grab-bag tests bundle 4-5 unrelated subsystems in single test() blocks
+
+Phase 1 (baseline-preserving): /certify strengthen T9 T10
+Phase 2 (fresh baseline):      /certify cover T1 T2 T3 T4 T5 T6 T7 T8</pre>
+        </div>
+
+        <div class="ex-findings-wrap">
+          <table class="ex-findings-table" aria-label="All ten confirmed findings from Certify audit">
+            <thead>
+              <tr>
+                <th scope="col">ID</th>
+                <th scope="col">Category</th>
+                <th scope="col">Sev</th>
+                <th scope="col">Confirmed test defect or gap</th>
+                <th scope="col">Phase &amp; command</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>T1</code></td>
+                <td><code>coverage</code></td>
+                <td><span class="ex-pill ex-pill-warn">P1</span></td>
+                <td><code>walkRepoFiles</code> (<code>git ls-files</code> + <code>.gitignore</code>), <code>collectGitDiff</code>, and <code>collectTargetFiles</code> (<code>--diff</code>, suite, file, glob) had 0% coverage.</td>
+                <td>Phase 2 · <code>/certify cover</code></td>
+              </tr>
+              <tr>
+                <td><code>T2</code></td>
+                <td><code>coverage</code></td>
+                <td><span class="ex-pill ex-pill-warn">P1</span></td>
+                <td><code>compareCoverage</code> vanished-file (<code>file_missing</code>), newly covered file, and function-level regression/gain gates had 0% coverage.</td>
+                <td>Phase 2 · <code>/certify cover</code></td>
+              </tr>
+              <tr>
+                <td><code>T3</code></td>
+                <td><code>coverage</code></td>
+                <td><span class="ex-pill ex-pill-warn">P1</span></td>
+                <td>7 of 10 <code>runDoctor</code> diagnostics (<code>missing_config</code>, dead globs, <code>orphaned_finding</code>, <code>leftover_run_cache</code>) and <code>healthy: true</code> were untested.</td>
+                <td>Phase 2 · <code>/certify cover</code></td>
+              </tr>
+              <tr>
+                <td><code>T4</code></td>
+                <td><code>coverage</code></td>
+                <td><span class="ex-pill ex-pill-warn">P1</span></td>
+                <td>CLI binary paths for <code>ledger</code>, <code>doctor</code>, <code>diff</code>, <code>footprint</code>, clean <code>compare</code> (exit 0), and top-level error handling had 0% coverage.</td>
+                <td>Phase 2 · <code>/certify cover</code></td>
+              </tr>
+              <tr>
+                <td><code>T5</code></td>
+                <td><code>coverage</code></td>
+                <td><span class="ex-pill">P2</span></td>
+                <td><code>detectNodeCommands</code> precedence across <code>package.json</code> scripts/deps and secondary manifests (Maven, Gradle, C#, CMake, Ruby, PHP, Swift) were untested.</td>
+                <td>Phase 2 · <code>/certify cover</code></td>
+              </tr>
+              <tr>
+                <td><code>T6</code></td>
+                <td><code>coverage</code></td>
+                <td><span class="ex-pill">P2</span></td>
+                <td>Istanbul <code>coverage-summary.json</code> parsing, explicit format hints, and unrecognized-format error rejection had 0% coverage.</td>
+                <td>Phase 2 · <code>/certify cover</code></td>
+              </tr>
+              <tr>
+                <td><code>T7</code></td>
+                <td><code>coverage</code></td>
+                <td><span class="ex-pill">P2</span></td>
+                <td><code>isFindingStale === false</code>, <code>openSummary</code> severity counting, <code>listFindings</code> filters, and unknown-ID <code>updateFinding</code> never ran.</td>
+                <td>Phase 2 · <code>/certify cover</code></td>
+              </tr>
+              <tr>
+                <td><code>T8</code></td>
+                <td><code>coverage</code></td>
+                <td><span class="ex-pill">P2</span></td>
+                <td><code>suiteFor()</code> specificity tie-breaking and single-segment <code>*</code>/<code>?</code> globs in <code>config.mjs</code> had 0% coverage.</td>
+                <td>Phase 2 · <code>/certify cover</code></td>
+              </tr>
+              <tr>
+                <td><code>T9</code></td>
+                <td><code>assertions</code></td>
+                <td><span class="ex-pill">P2</span></td>
+                <td>Asserting <code>reliability_signals.length === 2</code> stayed green even if <code>WALL_CLOCK_PATTERN</code> was deleted because <code>setTimeout</code> lived in the same file; ledger severity upgrade &amp; notes were not checked.</td>
+                <td>Phase 1 · <code>/certify strengthen</code></td>
+              </tr>
+              <tr>
+                <td><code>T10</code></td>
+                <td><code>signal</code></td>
+                <td><span class="ex-pill">P2</span></td>
+                <td>Three grab-bag tests combined 4–5 unrelated subsystems in one <code>test()</code> block so an early failure hid downstream breaks.</td>
+                <td>Phase 1 · <code>/certify strengthen</code></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================
+         STAGE 3 — Phase 1: Strengthen Existing Suite + Live Regression Catch
+         =================================================================== -->
+    <section class="section section-tinted" id="stage-strengthen">
+      <div class="container">
+        <div class="ex-stage-head">
+          <div class="ex-stage-top">
+            <h2 class="section-title">3. Strengthen assertions against the gate</h2>
+            <div class="ex-cmd-stack">
+              <code>/certify strengthen T9 T10</code>
+              <code>certify coverage compare</code>
+            </div>
+          </div>
+          <p class="section-sub">
+            Following strict phase separation, we touched <strong>only</strong> existing tests first—zero new coverage tests mixed in. We upgraded <code>reliability_signals</code> to assert exact per-file <code>sleep_calls</code> and <code>wall_clock_calls</code> (killing <code>WALL_CLOCK_PATTERN</code> mutations), asserted persisted ledger severity upgrades and notes, and split the overloaded blocks into focused per-contract tests. On the very first check, <code>certify coverage compare</code> exited <code>2</code> and caught <strong>five tiny regressions</strong> where splitting a fixture had accidentally omitted <code>suites</code> from the CLI test config—proving why mechanical per-file comparison beats eyeballing a repo-wide percentage.
+          </p>
+        </div>
+
+        <div class="ex-split ex-split-even">
+          <div class="ex-terminal" aria-label="First compare check catching 5 regressions">
+            <div class="ex-terminal-bar">
+              <span class="ex-terminal-title">Attempt 1 · certify coverage compare</span>
+              <span class="ex-pill ex-pill-danger">Exit 2 · REGRESSED</span>
+            </div>
+            <pre class="ex-terminal-body">$ certify coverage compare baseline-phase1.lcov coverage/lcov.info
+
+REGRESSED: 5 regression(s), 0 gain(s)
+  - analysis/doctor.mjs (branches): 13 -&gt; 11
+  - cli.mjs (branches): 20 -&gt; 19
+  - cli.mjs (functions): 10 -&gt; 9
+  - core/config.mjs (branches): 40 -&gt; 39
+  - coverage/parsers.mjs (lines): 331 -&gt; 330 [lost lines: 340]
+
+# Root cause: splitting Test 7 dropped suites/waivers from the
+# CLI config fixture. Restored before moving to Phase 2.</pre>
+          </div>
+
+          <div class="ex-terminal" aria-label="Strengthened assertion diff">
+            <div class="ex-terminal-bar">
+              <span class="ex-terminal-title">Assertion upgrade · certify.test.mjs (T9)</span>
+              <span class="ex-pill ex-pill-ok">T9 &amp; T10 closed</span>
+            </div>
+            <pre class="ex-terminal-body">// Before: passes even if WALL_CLOCK_PATTERN is deleted
+assert.equal(fp.reliability_signals.length, 2);
+
+// After: fails immediately if either sleep or wall-clock breaks
+assert.deepEqual(fp.reliability_signals, [
+  { file: "src/app.test.ts", sleep_calls: 1, wall_clock_calls: 1 },
+  { file: "src/lib.rs", sleep_calls: 1, wall_clock_calls: 0 },
+]);
+
+// Ledger upsert + note persistence now verified on disk
+const persisted = loadLedger(cfg).findings[0];
+assert.equal(dup.updated[0].severity, "P1");
+assert.equal(persisted.notes[0].text, "Added assertion");</pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================
+         STAGE 4 — Phase 2: Close Critical Coverage Gaps on a Fresh Baseline
+         =================================================================== -->
+    <section class="section" id="stage-cover">
+      <div class="container">
+        <div class="ex-stage-head">
+          <div class="ex-stage-top">
+            <h2 class="section-title">4. Close coverage gaps from a fresh baseline</h2>
+            <div class="ex-cmd-stack">
+              <code>/certify cover T1–T8</code>
+              <code>certify coverage compare</code>
+            </div>
+          </div>
+          <p class="section-sub">
+            Starting from a fresh post-Phase-1 baseline (<code>baseline-phase2.lcov</code>), we added seven focused contract tests covering real git repos with <code>.gitignore</code> and multi-state diffs (<code>T1</code>), vanished-file and function-level coverage gates (<code>T2</code>), all ten <code>runDoctor</code> diagnostics including P3-only healthy gating (<code>T3</code>), live CLI binary contracts and error exit codes (<code>T4</code>), Node and multi-ecosystem discovery (<code>T5</code>), Istanbul summary and unrecognized-format rejection (<code>T6</code>), non-stale ledger checks and filters (<code>T7</code>), and <code>suiteFor()</code> specificity tie-breaking (<code>T8</code>). Running <code>certify coverage compare</code> verified <code>0</code> regressions and <code>+429</code> newly covered lines across all targeted modules.
+          </p>
+        </div>
+
+        <div class="cov-card" aria-label="Before and after per-file line coverage gains">
+          <div class="cov-card-bar">
+            <span class="ex-compare-title">Per-file line coverage delta (<code>baseline-phase2.lcov</code> → final <code>lcov.info</code>)</span>
+            <div class="cov-legend">
+              <span class="cov-legend-item"><i class="cov-swatch cov-swatch-base"></i>Baseline (79.90%)</span>
+              <span class="cov-legend-item"><i class="cov-swatch cov-swatch-gain"></i>Added by <code>/certify cover</code> (→ 98.36%)</span>
+            </div>
+          </div>
+
+          <div class="cov-rows">
+            <div class="cov-row">
+              <code class="cov-file">analysis/discover.mjs</code>
+              <div class="cov-track"><span class="cov-fill-gain" style="width: 100%"></span><span class="cov-fill-base" style="width: 48.16%"></span></div>
+              <span class="cov-nums"><code>48.2% → 100%</code> <span class="ex-pill ex-pill-ok">+127 lines</span></span>
+            </div>
+            <div class="cov-row">
+              <code class="cov-file">analysis/doctor.mjs</code>
+              <div class="cov-track"><span class="cov-fill-gain" style="width: 100%"></span><span class="cov-fill-base" style="width: 60%"></span></div>
+              <span class="cov-nums"><code>60.0% → 100%</code> <span class="ex-pill ex-pill-ok">+54 lines</span></span>
+            </div>
+            <div class="cov-row">
+              <code class="cov-file">analysis/files.mjs</code>
+              <div class="cov-track"><span class="cov-fill-gain" style="width: 99.32%"></span><span class="cov-fill-base" style="width: 68.60%"></span></div>
+              <span class="cov-nums"><code>68.6% → 99.3%</code> <span class="ex-pill ex-pill-ok">+90 lines</span></span>
+            </div>
+            <div class="cov-row">
+              <code class="cov-file">cli.mjs</code>
+              <div class="cov-track"><span class="cov-fill-gain" style="width: 88.50%"></span><span class="cov-fill-base" style="width: 59.42%"></span></div>
+              <span class="cov-nums"><code>59.4% → 88.5%</code> <span class="ex-pill ex-pill-ok">+91 lines</span></span>
+            </div>
+            <div class="cov-row">
+              <code class="cov-file">scripts/certify</code>
+              <div class="cov-track"><span class="cov-fill-gain" style="width: 100%"></span><span class="cov-fill-base" style="width: 71.43%"></span></div>
+              <span class="cov-nums"><code>71.4% → 100%</code> <span class="ex-pill ex-pill-ok">+2 lines</span></span>
+            </div>
+            <div class="cov-row">
+              <code class="cov-file">core/config.mjs</code>
+              <div class="cov-track"><span class="cov-fill-gain" style="width: 100%"></span><span class="cov-fill-base" style="width: 88.48%"></span></div>
+              <span class="cov-nums"><code>88.5% → 100%</code> <span class="ex-pill ex-pill-ok">+22 lines</span></span>
+            </div>
+            <div class="cov-row">
+              <code class="cov-file">coverage/compare.mjs</code>
+              <div class="cov-track"><span class="cov-fill-gain" style="width: 100%"></span><span class="cov-fill-base" style="width: 89.37%"></span></div>
+              <span class="cov-nums"><code>89.4% → 100%</code> <span class="ex-pill ex-pill-ok">+22 lines</span></span>
+            </div>
+            <div class="cov-row">
+              <code class="cov-file">coverage/parsers.mjs</code>
+              <div class="cov-track"><span class="cov-fill-gain" style="width: 100%"></span><span class="cov-fill-base" style="width: 95.39%"></span></div>
+              <span class="cov-nums"><code>95.4% → 100%</code> <span class="ex-pill ex-pill-ok">+16 lines</span></span>
+            </div>
+            <div class="cov-row">
+              <code class="cov-file">core/ledger.mjs</code>
+              <div class="cov-track"><span class="cov-fill-gain" style="width: 100%"></span><span class="cov-fill-base" style="width: 97.22%"></span></div>
+              <span class="cov-nums"><code>97.2% → 100%</code> <span class="ex-pill ex-pill-ok">+5 lines</span></span>
+            </div>
+            <div class="cov-row">
+              <code class="cov-file">analysis/footprint.mjs</code>
+              <div class="cov-track"><span class="cov-fill-gain" style="width: 100%"></span><span class="cov-fill-base" style="width: 100%"></span></div>
+              <span class="cov-nums"><code>100% → 100%</code> <span class="ex-pill">held</span></span>
+            </div>
+            <div class="cov-row">
+              <code class="cov-file">core/scoring.mjs</code>
+              <div class="cov-track"><span class="cov-fill-gain" style="width: 100%"></span><span class="cov-fill-base" style="width: 100%"></span></div>
+              <span class="cov-nums"><code>100% → 100%</code> <span class="ex-pill">held</span></span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================
+         STAGE 5 — Final Fresh-Context Re-Audit & 4/4 Confirmation
+         =================================================================== -->
+    <section class="section section-tinted" id="stage-verify">
+      <div class="container">
+        <div class="ex-stage-head">
+          <div class="ex-stage-top">
+            <h2 class="section-title">5. Re-audit to 4/4 and close the final check</h2>
+            <div class="ex-cmd-stack">
+              <code>/certify audit</code>
+              <code>/certify doctor</code>
+            </div>
+          </div>
+          <p class="section-sub">
+            The final fresh-context <code>/certify audit</code> verified all ten prior findings (<code>T1</code>–<code>T10</code>) resolved and spotted one tiny remaining P3 detail: <code>certify doctor</code> had been invoked via the binary on a healthy repo (exit <code>0</code>), but not yet on an unhealthy repo (exit <code>1</code>). Adding that single 5-line check closed the last branch, lifting overall coverage to <code>98.36%</code> lines with zero open findings in both <code>.certify/ledger.json</code> and <code>.clarity/ledger.json</code>.
+          </p>
+        </div>
+
+        <div class="ex-split ex-split-even">
+          <div class="ex-terminal" aria-label="Final certify coverage compare and doctor output">
+            <div class="ex-terminal-bar">
+              <span class="ex-terminal-title">Final coverage compare &amp; doctor</span>
+              <span class="ex-pill ex-pill-ok">0 regressions · +429 lines</span>
+            </div>
+            <pre class="ex-terminal-body">$ certify coverage compare baseline-phase2.lcov coverage/lcov.info
+OK: 0 regressions, 11 file gains
+  Lines:     1856/2323 (79.90%) -&gt; 2285/2323 (98.36%)
+  Branches:  341/515   (66.21%) -&gt; 526/682   (77.47%)
+  Functions: 93/119    (78.15%) -&gt; 120/124   (96.77%)
+
+$ certify doctor
+Healthy: 1 suites · 0 waivers · 0 open findings · 11 files scanned.</pre>
+          </div>
+
+          <div class="ex-terminal" aria-label="Final isolated certify audit output">
+            <div class="ex-terminal-bar">
+              <span class="ex-terminal-title">Agent session · final /certify audit</span>
+              <span class="ex-pill ex-pill-ok">Rating: 4/4 · 15/15 tests</span>
+            </div>
+            <pre class="ex-terminal-body">&gt; /certify audit
+
+Rating: 4/4 | 0 P0, 0 P1, 0 P2, 0 P3 | fresh-subagent
+  coverage 4/4 · assertions 4/4 · redundancy 4/4
+  signal 4/4   · reliability 4/4
+
+Prior findings: T1-T10 all verified fixed.
+Suite: 15/15 focused contract tests passing (0 mocks, 0 flakes).</pre>
+          </div>
+        </div>
+
+        <div class="ex-cta-bar">
+          <div>
+            <h3>Run the same workflow on your test suite</h3>
+            <p>Install Certify in your coding agent in under a minute, lock in your canonical coverage command, and see what your tests actually prove.</p>
+          </div>
+          <div class="ex-cta-actions">
+            <a class="btn-solid" href="../install/">Install Certify →</a>
+            <a class="btn-ghost" href="../#commands">Browse all 11 commands</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <span class="brand-name">certify</span>
+        <span class="footer-meta">MIT License · Open-source test quality skill</span>
+      </div>
+      <div class="footer-links">
+        <a href="../">Overview</a>
+        <a href="../install/">Agent Guide</a>
+        <a href="../prompts/agent-setup.md">agent-setup.md</a>
+        <a href="https://ctxswitch.github.io/clarity/" target="_blank" rel="noopener">Clarity</a>
+        <a href="https://github.com/ctxswitch/certify" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="../app.js?v=20261225b" defer></script>
+</body>
+</html>
