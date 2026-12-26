@@ -12,10 +12,10 @@ const TEST_CASE_PATTERNS = {
     /#\[\s*rstest(?:\s*\([^)]*\))?\s*\]/g,
   ],
   typescript: [
-    /\b(?:test|it)(?:\.(?:only|skip|concurrent|todo|each\([^)]*\)))?\s*\(/g,
+    /(?<![.\w$])(?:test|it)(?:\.(?:only|skip|concurrent|todo|each\([^)]*\)))?\s*\(/g,
   ],
   javascript: [
-    /\b(?:test|it)(?:\.(?:only|skip|concurrent|todo|each\([^)]*\)))?\s*\(/g,
+    /(?<![.\w$])(?:test|it)(?:\.(?:only|skip|concurrent|todo|each\([^)]*\)))?\s*\(/g,
   ],
   go: [
     /^\s*func\s+Test\w*\s*\(\s*\w+\s+\*testing\.T\s*\)/gm,
@@ -76,9 +76,43 @@ function countNonEmptyLines(text) {
 }
 
 function extractInlineRustTestText(text) {
-  const idx = text.search(/#\[\s*cfg\s*\(\s*test\s*\)\s*\]/);
-  if (idx === -1) return null;
-  return text.slice(idx);
+  const attrRe = /#\[\s*cfg\s*\(\s*test\s*\)\s*\]/g;
+  const chunks = [];
+  let match;
+  while ((match = attrRe.exec(text)) !== null) {
+    const start = match.index;
+    let i = attrRe.lastIndex;
+    let braceStart = -1;
+    let semicolonEnd = -1;
+    while (i < text.length) {
+      const ch = text[i];
+      if (ch === "{") {
+        braceStart = i;
+        break;
+      }
+      if (ch === ";") {
+        semicolonEnd = i;
+        break;
+      }
+      i += 1;
+    }
+    if (semicolonEnd !== -1 || braceStart === -1) continue;
+    let depth = 0;
+    let end = braceStart;
+    for (let j = braceStart; j < text.length; j += 1) {
+      if (text[j] === "{") depth += 1;
+      else if (text[j] === "}") {
+        depth -= 1;
+        if (depth === 0) {
+          end = j + 1;
+          break;
+        }
+      }
+    }
+    chunks.push(text.slice(start, end));
+    attrRe.lastIndex = end;
+  }
+  return chunks.length > 0 ? chunks.join("\n") : null;
 }
 
 function extractInlineZigTestText(text) {

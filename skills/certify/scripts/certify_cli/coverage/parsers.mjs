@@ -119,7 +119,7 @@ export function parseCoberturaXml(text, repoRoot) {
   let match;
   while ((match = classRe.exec(text)) !== null) {
     const file = relativize(match[1], repoRoot);
-    const body = match[2];
+    const body = match[2].replace(/<methods\b[^>]*>[\s\S]*?<\/methods>/g, "");
     const entry = (files[file] ??= emptyFileEntry());
     let brFound = 0;
     let brHit = 0;
@@ -150,6 +150,82 @@ export function parseCoberturaXml(text, repoRoot) {
     finalizeFileEntry(entry);
   }
   return { format: "cobertura", files };
+}
+
+export function parseJacocoXml(text, repoRoot) {
+  const files = {};
+  const pkgRe = /<package\b[^>]*name="([^"]*)"[^>]*>([\s\S]*?)<\/package>/g;
+  let pm;
+  while ((pm = pkgRe.exec(text)) !== null) {
+    const pkgPrefix = pm[1] ? `${pm[1].replace(/\/+$/, "")}/` : "";
+    const sfRe = /<sourcefile\b[^>]*name="([^"]+)"[^>]*>([\s\S]*?)<\/sourcefile>/g;
+    let sm;
+    while ((sm = sfRe.exec(pm[2])) !== null) {
+      const file = relativize(`${pkgPrefix}${sm[1]}`, repoRoot);
+      const entry = (files[file] ??= emptyFileEntry());
+      let brFound = 0;
+      let brHit = 0;
+      let sawBranch = false;
+
+      const lineRe = /<line\b([^>]+)\/?>/g;
+      let lm;
+      while ((lm = lineRe.exec(sm[2])) !== null) {
+        const attrs = lm[1];
+        const nrM = attrs.match(/\bnr="(\d+)"/);
+        const ciM = attrs.match(/\bci="(\d+)"/);
+        const cbM = attrs.match(/\bcb="(\d+)"/);
+        const mbM = attrs.match(/\bmb="(\d+)"/);
+        if (nrM) {
+          const ln = Number(nrM[1]);
+          const hits = ciM && Number(ciM[1]) > 0 ? Number(ciM[1]) : 0;
+          entry.lines[ln] = Math.max(entry.lines[ln] || 0, hits);
+        }
+        const cb = cbM ? Number(cbM[1]) : 0;
+        const mb = mbM ? Number(mbM[1]) : 0;
+        if (cb + mb > 0) {
+          sawBranch = true;
+          brHit += cb;
+          brFound += cb + mb;
+        }
+      }
+      if (sawBranch) {
+        entry.branches_found = (entry.branches_found || 0) + brFound;
+        entry.branches_hit = (entry.branches_hit || 0) + brHit;
+      }
+      finalizeFileEntry(entry);
+    }
+  }
+  return { format: "jacoco", files };
+}
+
+export function parseCloverXml(text, repoRoot) {
+  const files = {};
+  const fileRe = /<file\b[^>]*name="([^"]+)"[^>]*>([\s\S]*?)<\/file>/g;
+  let fm;
+  while ((fm = fileRe.exec(text)) !== null) {
+    const file = relativize(fm[1], repoRoot);
+    const entry = (files[file] ??= emptyFileEntry());
+    const lineRe = /<line\b([^>]+)\/?>/g;
+    let lm;
+    while ((lm = lineRe.exec(fm[2])) !== null) {
+      const attrs = lm[1];
+      const numM = attrs.match(/\bnum="(\d+)"/);
+      const countM = attrs.match(/\bcount="(\d+)"/);
+      if (numM) {
+        const ln = Number(numM[1]);
+        const hits = countM ? Number(countM[1]) : 0;
+        entry.lines[ln] = Math.max(entry.lines[ln] || 0, hits);
+      }
+    }
+    finalizeFileEntry(entry);
+  }
+  return { format: "clover", files };
+}
+
+function parseXmlCoverage(text, repoRoot) {
+  if (/<sourcefile\b/.test(text) && /<report\b/.test(text)) return parseJacocoXml(text, repoRoot);
+  if (/<file\b[^>]*name=/.test(text) && /<line\b[^>]*\bnum=/.test(text)) return parseCloverXml(text, repoRoot);
+  return parseCoberturaXml(text, repoRoot);
 }
 
 export function parseJsonCoverage(rawText, repoRoot) {
@@ -247,17 +323,25 @@ export function parseCoverageFile(filePath, { format = "auto", repoRoot = null }
   const text = fs.readFileSync(abs, "utf8");
   const hint = String(format || "auto").toLowerCase();
 
-  if (hint === "lcov") return parseLcov(text, repoRoot);
-  if (hint === "gocover") return parseGoCover(text, repoRoot);
-  if (hint === "cobertura") return parseCoberturaXml(text, repoRoot);
-  if (hint === "json" || hint === "istanbul" || hint === "llvm-cov-json") {
-    return parseJsonCoverage(text, repoRoot);
+  let parsed = null;
+  if (hint === "lcov") parsed = parseLcov(text, repoRoot);
+  else if (hint === "gocover") parsed = parseGoCover(text, repoRoot);
+  else if (hint === "cobertura") parsed = parseCoberturaXml(text, repoRoot);
+  else if (hint === "jacoco") parsed = parseJacocoXml(text, repoRoot);
+  else if (hint === "clover") parsed = parseCloverXml(text, repoRoot);
+  else if (hint === "json" || hint === "istanbul" || hint === "llvm-cov-json") {
+    parsed = parseJsonCoverage(text, repoRoot);
+  } else {
+    const trimmed = text.trimStart();
+    if (trimmed.startsWith("{")) parsed = parseJsonCoverage(text, repoRoot);
+    else if (trimmed.startsWith("<")) parsed = parseXmlCoverage(text, repoRoot);
+    else if (trimmed.startsWith("mode:")) parsed = parseGoCover(text, repoRoot);
+    else if (trimmed.includes("SF:") && trimmed.includes("end_of_record")) parsed = parseLcov(text, repoRoot);
+    else throw new Error(`Unrecognized coverage report format in ${filePath}`);
   }
 
-  const trimmed = text.trimStart();
-  if (trimmed.startsWith("{")) return parseJsonCoverage(text, repoRoot);
-  if (trimmed.startsWith("<")) return parseCoberturaXml(text, repoRoot);
-  if (trimmed.startsWith("mode:")) return parseGoCover(text, repoRoot);
-  if (trimmed.includes("SF:") && trimmed.includes("end_of_record")) return parseLcov(text, repoRoot);
-  throw new Error(`Unrecognized coverage report format in ${filePath}`);
+  if (!parsed || Object.keys(parsed.files || {}).length === 0) {
+    throw new Error(`No measured coverage entries found in ${filePath} (format=${parsed?.format || hint})`);
+  }
+  return parsed;
 }

@@ -72,8 +72,9 @@ export function isSupportedFile(relPath) {
 
 export function isTestFilePath(relPath) {
   const norm = normalizeRelPath(relPath);
+  const rawBase = path.posix.basename(norm);
   const lower = norm.toLowerCase();
-  const base = path.posix.basename(lower);
+  const base = rawBase.toLowerCase();
   const parts = lower.split("/");
 
   if (
@@ -86,7 +87,6 @@ export function isTestFilePath(relPath) {
         "specs",
         "e2e",
         "integration",
-        "integrations",
       ].includes(seg),
     )
   ) {
@@ -102,7 +102,8 @@ export function isTestFilePath(relPath) {
     /\.(test|spec|e2e)\.[a-z0-9]+$/i.test(base) ||
     /^(test_|spec_).+\.[a-z0-9]+$/i.test(base) ||
     /_(test|spec)\.[a-z0-9]+$/i.test(base) ||
-    /(tests?|specs?|it)\.(java|kt|kts|cs|php|swift)$/i.test(base)
+    /(tests?|specs?)\.(java|kt|kts|cs|php|swift)$/i.test(base) ||
+    /[A-Za-z0-9_]IT\.(java|kt|kts)$/.test(rawBase)
   ) {
     return true;
   }
@@ -273,9 +274,11 @@ export function collectTargetFiles(cfg, { targets = [], useDiff = false, scanAll
     const norm = normalizeRelPath(rawTarget).replace(/\/+$/, "");
     const abs = path.resolve(cfg.repoRoot, norm);
     if (fs.existsSync(abs) && fs.statSync(abs).isDirectory()) {
-      const prefix = norm ? `${norm}/` : "";
+      const relDir = normalizeRelPath(path.relative(cfg.repoRoot, abs));
+      const isRoot = !relDir || relDir === ".";
+      const prefix = isRoot ? "" : `${relDir}/`;
       for (const rel of allFiles) {
-        if (!prefix || rel.startsWith(prefix)) selected.add(rel);
+        if (isRoot || rel.startsWith(prefix)) selected.add(rel);
       }
     } else if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
       const rel = normalizeRelPath(path.relative(cfg.repoRoot, abs));

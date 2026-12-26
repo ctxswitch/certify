@@ -122,56 +122,56 @@
   }
 
   function initCopyButtons() {
-    document.querySelectorAll(".copy-trigger").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        let text = btn.dataset.copyLiteral || "";
-        if (!text && btn.dataset.copyTarget) {
-          const el = document.getElementById(btn.dataset.copyTarget);
-          if (el) {
-            text = (el.textContent || "").trim();
-            if (btn.dataset.stripPrefix === "true") text = text.replace(/^\$\s*/, "");
-          }
+    document.addEventListener("click", async (ev) => {
+      const btn = ev.target.closest(".copy-trigger");
+      if (!btn) return;
+      let text = btn.dataset.copyLiteral || "";
+      if (!text && btn.dataset.copyTarget) {
+        const el = document.getElementById(btn.dataset.copyTarget);
+        if (el) {
+          text = (el.textContent || "").trim();
+          if (btn.dataset.stripPrefix === "true") text = text.replace(/^\$\s*/, "");
         }
-        if (!text) return;
+      }
+      if (!text) return;
 
-        const isIconOnly = btn.dataset.copyIcon === "true";
-        const labelEl = btn.querySelector(".copy-label") || btn;
-        const original = btn.dataset.defaultLabel || labelEl.textContent;
-        resetCopyButton(btn);
+      const isIconOnly = btn.dataset.copyIcon === "true";
+      const labelEl = btn.querySelector(".copy-label") || btn;
+      const original = btn.dataset.defaultLabel || labelEl.textContent;
+      resetCopyButton(btn);
 
-        try {
-          await copyText(text);
-          btn.classList.add("copied");
-          if (isIconOnly) {
-            btn.setAttribute("aria-label", "Copied to clipboard");
-            btn.setAttribute("title", "Copied");
-          } else {
-            labelEl.textContent = "Copied";
-          }
-          announceStatus("Copied to clipboard.");
-        } catch {
-          btn.classList.add("copy-error");
-          if (isIconOnly) {
-            btn.setAttribute("aria-label", "Copy failed");
-            btn.setAttribute("title", "Copy failed");
-          } else {
-            labelEl.textContent = "Copy failed";
-          }
-          announceStatus("Could not copy automatically.");
+      try {
+        await copyText(text);
+        btn.classList.add("copied");
+        if (isIconOnly) {
+          btn.setAttribute("aria-label", "Copied to clipboard");
+          btn.setAttribute("title", "Copied");
+        } else {
+          labelEl.textContent = "Copied";
         }
+        announceStatus("Copied to clipboard.");
+      } catch {
+        btn.classList.add("copy-error");
+        if (isIconOnly) {
+          btn.setAttribute("aria-label", "Copy failed");
+          btn.setAttribute("title", "Copy failed");
+        } else {
+          labelEl.textContent = "Copy failed";
+        }
+        announceStatus("Could not copy automatically.");
+      }
 
-        const timer = window.setTimeout(() => {
-          btn.classList.remove("copied", "copy-error");
-          if (isIconOnly) {
-            btn.setAttribute("aria-label", original);
-            btn.setAttribute("title", original);
-          } else {
-            labelEl.textContent = original;
-          }
-          copyTimers.delete(btn);
-        }, 1800);
-        copyTimers.set(btn, timer);
-      });
+      const timer = window.setTimeout(() => {
+        btn.classList.remove("copied", "copy-error");
+        if (isIconOnly) {
+          btn.setAttribute("aria-label", original);
+          btn.setAttribute("title", original);
+        } else {
+          labelEl.textContent = original;
+        }
+        copyTimers.delete(btn);
+      }, 1800);
+      copyTimers.set(btn, timer);
     });
   }
 
@@ -565,22 +565,6 @@
 
       inspector.querySelectorAll("[data-cmd-id]").forEach((btn) => {
         btn.addEventListener("click", () => selectCommand(btn.dataset.cmdId));
-      });
-
-      inspector.querySelectorAll(".copy-trigger").forEach((btn) => {
-        btn.addEventListener("click", async () => {
-          const text = btn.dataset.copyLiteral || "";
-          const labelEl = btn.querySelector(".copy-label") || btn;
-          try {
-            await copyText(text);
-            labelEl.textContent = "Copied";
-            window.setTimeout(() => {
-              labelEl.textContent = "Copy";
-            }, 1500);
-          } catch {
-            labelEl.textContent = "Copy failed";
-          }
-        });
       });
     }
 

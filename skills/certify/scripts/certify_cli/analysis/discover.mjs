@@ -96,9 +96,14 @@ function detectTooling(repoRoot) {
   }
 
   if (exists(repoRoot, "pyproject.toml") || exists(repoRoot, "pytest.ini") || exists(repoRoot, "setup.py")) {
+    const manifest = exists(repoRoot, "pyproject.toml")
+      ? "pyproject.toml"
+      : exists(repoRoot, "pytest.ini")
+        ? "pytest.ini"
+        : "setup.py";
     detected.push({
       language: "python",
-      manifest: exists(repoRoot, "pyproject.toml") ? "pyproject.toml" : "setup.py",
+      manifest,
       test_command: "pytest",
       coverage_command: "pytest --cov=. --cov-branch --cov-report=xml:coverage/coverage.xml",
       coverage_artifact: "coverage/coverage.xml",
@@ -113,7 +118,7 @@ function detectTooling(repoRoot) {
       test_command: "mvn test",
       coverage_command: "mvn test jacoco:report",
       coverage_artifact: "target/site/jacoco/jacoco.xml",
-      coverage_format: "cobertura",
+      coverage_format: "jacoco",
     });
   } else if (exists(repoRoot, "build.gradle") || exists(repoRoot, "build.gradle.kts")) {
     const isKts = exists(repoRoot, "build.gradle.kts");
@@ -123,7 +128,7 @@ function detectTooling(repoRoot) {
       test_command: "./gradlew test",
       coverage_command: "./gradlew test jacocoTestReport",
       coverage_artifact: "build/reports/jacoco/test/jacocoTestReport.xml",
-      coverage_format: "cobertura",
+      coverage_format: "jacoco",
     });
   }
 
@@ -170,7 +175,7 @@ function detectTooling(repoRoot) {
       test_command: "vendor/bin/phpunit",
       coverage_command: "vendor/bin/phpunit --coverage-clover coverage/clover.xml",
       coverage_artifact: "coverage/clover.xml",
-      coverage_format: "cobertura",
+      coverage_format: "clover",
     });
   }
 

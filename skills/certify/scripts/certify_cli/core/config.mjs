@@ -30,14 +30,6 @@ export function writeJsonAtomic(filePath, data) {
   fs.renameSync(tmp, filePath);
 }
 
-export function updateCertifyConfig(cfg, mutator) {
-  if (!cfg.exists) return null;
-  const raw = JSON.parse(fs.readFileSync(cfg.configPath, "utf8"));
-  const result = mutator(raw);
-  writeJsonAtomic(cfg.configPath, raw);
-  return { raw, result };
-}
-
 export function normalizeRelPath(p) {
   let norm = String(p).replace(/\\/g, "/").replace(/^\.\//, "");
   while (norm.includes("//")) norm = norm.replace("//", "/");
@@ -192,17 +184,6 @@ export function loadConfig(repoRootOverride, configPathOverride) {
         }
       }
       return best;
-    },
-
-    matchingWaiver(category, relPath, detail = "") {
-      const norm = normalizeRelPath(relPath);
-      for (const w of waivers) {
-        if (w.category && w.category !== "*" && w.category !== category) continue;
-        if (!w.target || !globMatch(norm, w.target)) continue;
-        if (w.match && !detail.includes(w.match)) continue;
-        return w;
-      }
-      return null;
     },
   };
 

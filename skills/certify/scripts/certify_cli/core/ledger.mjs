@@ -26,8 +26,8 @@ export function loadLedger(cfg) {
       next_id: Number(raw.next_id ?? 1),
       findings: Array.isArray(raw.findings) ? raw.findings : [],
     };
-  } catch {
-    return defaultLedger();
+  } catch (err) {
+    throw new Error(`Failed to parse ledger at ${p}: ${err?.message || String(err)}`);
   }
 }
 

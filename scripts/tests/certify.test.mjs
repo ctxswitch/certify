@@ -7,8 +7,9 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { loadConfig } from "../../skills/certify/scripts/certify_cli/core/config.mjs";
-import { addFindings, listFindings, updateFinding } from "../../skills/certify/scripts/certify_cli/core/ledger.mjs";
+import { addFindings, listFindings, loadLedger, updateFinding } from "../../skills/certify/scripts/certify_cli/core/ledger.mjs";
 import { ALL_CATEGORIES, computeScore, medianRating } from "../../skills/certify/scripts/certify_cli/core/scoring.mjs";
+import { collectTargetFiles, isTestFilePath } from "../../skills/certify/scripts/certify_cli/analysis/files.mjs";
 import { measureFootprint } from "../../skills/certify/scripts/certify_cli/analysis/footprint.mjs";
 import { discoverRepo } from "../../skills/certify/scripts/certify_cli/analysis/discover.mjs";
 import { runDoctor } from "../../skills/certify/scripts/certify_cli/analysis/doctor.mjs";
@@ -281,5 +282,107 @@ test("tracks ledger lifecycle, deduplication, staleness, doctor checks, and CLI 
     const cmp = spawnSync(CLI_BIN, ["coverage", "compare", b, c, "--root", dir], { encoding: "utf8" });
     assert.equal(cmp.status, 2);
     assert.match(cmp.stdout, /REGRESSED/);
+  });
+});
+
+test("parses JaCoCo, Clover, and Cobertura-with-methods XML accurately and rejects empty reports", () => {
+  withTempRepo((dir) => {
+    // JaCoCo XML
+    const jacoco = writeFile(
+      dir,
+      "jacoco.xml",
+      `<report name="app"><package name="com/example"><sourcefile name="Auth.java"><line nr="10" mi="0" ci="3" mb="1" cb="1"/><line nr="11" mi="2" ci="0" mb="0" cb="0"/></sourcefile></package></report>`,
+    );
+    const parsedJ = parseCoverageFile(jacoco);
+    assert.equal(parsedJ.format, "jacoco");
+    assert.equal(parsedJ.files["com/example/Auth.java"].lines_hit, 1);
+    assert.equal(parsedJ.files["com/example/Auth.java"].lines_found, 2);
+    assert.equal(parsedJ.files["com/example/Auth.java"].branches_hit, 1);
+    assert.equal(parsedJ.files["com/example/Auth.java"].branches_found, 2);
+
+    // Clover XML
+    const clover = writeFile(
+      dir,
+      "clover.xml",
+      `<coverage generated="1"><project><file name="src/Order.php"><line num="5" type="stmt" count="2"/><line num="6" type="stmt" count="0"/></file></project></coverage>`,
+    );
+    const parsedC = parseCoverageFile(clover);
+    assert.equal(parsedC.format, "clover");
+    assert.equal(parsedC.files["src/Order.php"].lines_hit, 1);
+    assert.equal(parsedC.files["src/Order.php"].lines_found, 2);
+
+    // Cobertura XML with duplicate <methods> lines does not double-count branches
+    const cob = writeFile(
+      dir,
+      "cob.xml",
+      `<coverage><packages><package><classes><class filename="app.py"><methods><method name="f"><lines><line number="1" hits="1" condition-coverage="50% (1/2)"/></lines></method></methods><lines><line number="1" hits="1" condition-coverage="50% (1/2)"/></lines></class></classes></package></packages></coverage>`,
+    );
+    const parsedCob = parseCoverageFile(cob);
+    assert.equal(parsedCob.files["app.py"].branches_found, 2);
+    assert.equal(parsedCob.files["app.py"].branches_hit, 1);
+
+    // Empty / unrecognized JSON throws loudly instead of silently returning 0 files
+    const emptyJson = writeFile(dir, "bogus.json", JSON.stringify({ hello: "world" }));
+    assert.throws(() => parseCoverageFile(emptyJson), /No measured coverage entries/);
+
+    // pytest.ini-only repo reports pytest.ini manifest
+    writeFile(dir, "pytest.ini", "[pytest]\n");
+    const disc = discoverRepo(loadConfig(dir));
+    assert.equal(disc.detected_tooling.find((t) => t.language === "python")?.manifest, "pytest.ini");
+  });
+});
+
+test("fails loudly on corrupt ledger, handles CLI flag ordering/glob resolution, and avoids test-detection false positives", () => {
+  withTempRepo((dir) => {
+    // C4: Production *it.* files and integrations/ dir are NOT tests; *IT.java IS
+    assert.equal(isTestFilePath("src/Audit.java"), false);
+    assert.equal(isTestFilePath("src/Limit.cs"), false);
+    assert.equal(isTestFilePath("src/Init.swift"), false);
+    assert.equal(isTestFilePath("src/integrations/stripe.ts"), false);
+    assert.equal(isTestFilePath("src/OrderIT.java"), true);
+
+    // C5: Rust top-of-file #[cfg(test)] use does not consume production code; regex.test() is not a test case
+    writeFile(
+      dir,
+      "src/parser.rs",
+      `#[cfg(test)]\nuse crate::mock;\npub fn parse(s: &str) -> bool { !s.is_empty() }\n#[cfg(test)]\nmod tests {\n  #[test]\n  fn ok() {}\n}\n`,
+    );
+    writeFile(dir, "src/re.test.ts", `const r = /abc/;\ntest("matches", () => { r.test("abc"); });\n`);
+    const cfg = loadConfig(dir);
+    const fp = measureFootprint(cfg, { scanAll: true });
+    assert.equal(fp.inline_test_files[0].prod_loc, 3); // top #[cfg(test)] attr + use line + parse fn
+    assert.equal(fp.test_files[0].test_cases, 1); // ignores r.test("abc")
+
+    // C6: collectTargetFiles resolves '.' and absolute in-repo directory paths
+    const dotScope = collectTargetFiles(cfg, { targets: ["."] });
+    assert.equal(dotScope.files.length, 2);
+    const absScope = collectTargetFiles(cfg, { targets: [path.join(dir, "src")] });
+    assert.equal(absScope.files.length, 2);
+
+    // C2: Corrupt ledger throws instead of silently wiping, and doctor reports P0 ledger_corrupt
+    writeFile(dir, ".certify/config.json", JSON.stringify({ schema: 1, test_command: "npm test", coverage_command: "npm run cov", coverage_artifact: "TestResults/**/coverage.cobertura.xml" }));
+    writeFile(dir, ".certify/ledger.json", "{ broken json");
+    const cfg2 = loadConfig(dir);
+    assert.throws(() => loadLedger(cfg2), /Failed to parse ledger/);
+    const doc = runDoctor(cfg2);
+    assert.equal(doc.healthy, false);
+    assert.equal(doc.issues.some((i) => i.severity === "P0" && i.kind === "ledger_corrupt"), true);
+
+    // C3 + C7: Boolean flags before positional args and config glob artifact resolved against --root
+    writeFile(dir, ".certify/ledger.json", JSON.stringify({ schema: 1, next_id: 1, findings: [] }));
+    writeFile(
+      dir,
+      "TestResults/run1/coverage.cobertura.xml",
+      `<coverage><packages><package><classes><class filename="src/a.cs"><lines><line number="1" hits="1"/></lines></class></classes></package></packages></coverage>`,
+    );
+    const scoreFile = writeFile(dir, "f.json", JSON.stringify([{ category: "signal", severity: "P2" }]));
+    const scoreOut = execFileSync(CLI_BIN, ["score", "--json", scoreFile], { encoding: "utf8" });
+    assert.equal(JSON.parse(scoreOut).rating, 3);
+
+    const covOut = execFileSync(CLI_BIN, ["--json", "coverage", "summary", `--root=${dir}`], {
+      cwd: os.tmpdir(),
+      encoding: "utf8",
+    });
+    assert.equal(JSON.parse(covOut).summary.lines.hit, 1);
   });
 });

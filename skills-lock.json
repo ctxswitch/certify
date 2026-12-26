@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "clarity": {
+      "commit": "1570955b06cc464c2007545923f8a0d61401d1f2",
+      "computedHash": "a6a15dcd17037bf85a5c6240dbd6c7b6eca19487ffe45d1311d7c4b0d695ae7c",
+      "skillPath": "skills/clarity/SKILL.md",
+      "source": "ctxswitch/clarity",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

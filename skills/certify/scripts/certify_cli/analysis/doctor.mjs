@@ -77,7 +77,17 @@ export function runDoctor(cfg) {
     }
   }
 
-  const openFindings = listFindings(cfg, { status: "open" });
+  let openFindings = [];
+  try {
+    openFindings = listFindings(cfg, { status: "open" });
+  } catch (err) {
+    issues.push({
+      severity: "P0",
+      kind: "ledger_corrupt",
+      detail: err?.message || "Failed to read .certify/ledger.json.",
+    });
+  }
+
   for (const f of openFindings) {
     const missingFiles = (f.files || []).filter(
       (rel) => !fs.existsSync(path.join(cfg.repoRoot, rel)),

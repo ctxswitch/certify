@@ -1,0 +1,242 @@
+{
+  "schema": 1,
+  "next_id": 10,
+  "findings": [
+    {
+      "id": "C1",
+      "status": "fixed",
+      "severity": "P1",
+      "category": "correctness",
+      "component": "cli-coverage",
+      "rule": "",
+      "files": [
+        "skills/certify/scripts/certify_cli/coverage/parsers.mjs",
+        "skills/certify/scripts/certify_cli/analysis/discover.mjs"
+      ],
+      "title": "JaCoCo and Clover XML reports configured as cobertura silently parse as 0 files, and Cobertura branch counts double-count method lines",
+      "why": "discover.mjs emits coverage_format=\"cobertura\" for Maven/Gradle JaCoCo XML and PHPUnit Clover XML, but parseCoberturaXml only matches Cobertura <class filename=\"...\"><line number=\"...\" hits=\"...\"/>. JaCoCo (<sourcefile name=\"...\"><line nr=\"...\" ci=\"...\" cb=\"...\"/>) and Clover (<file name=\"...\"><line num=\"...\" count=\"...\"/>) silently return 0 files, and Cobertura <methods> blocks double-count branches. Also unrecognized JSON returns empty istanbul-final and pytest.ini-only repos report manifest=\"setup.py\".",
+      "fix": "Add JaCoCo XML and Clover XML parsers in parsers.mjs, strip <methods> blocks before counting Cobertura branches, throw on 0-file XML/JSON parses, fix pytest.ini manifest detection in discover.mjs, and handle glob artifacts for C#.",
+      "behavior_risk": "Low: turns silent empty coverage reports into accurate metrics or explicit errors.",
+      "fingerprints": {
+        "skills/certify/scripts/certify_cli/analysis/discover.mjs": "sha256:be7031731a37aed5",
+        "skills/certify/scripts/certify_cli/coverage/parsers.mjs": "sha256:70ecbdb1e30be0d5"
+      },
+      "created_at": "2026-12-26T00:24:38Z",
+      "updated_at": "2026-12-26T00:28:44Z",
+      "notes": [
+        {
+          "at": "2026-12-26T00:28:44Z",
+          "text": "Fixed and verified with regression tests"
+        }
+      ]
+    },
+    {
+      "id": "C2",
+      "status": "fixed",
+      "severity": "P1",
+      "category": "correctness",
+      "component": "cli-core",
+      "rule": "",
+      "files": [
+        "skills/certify/scripts/certify_cli/core/ledger.mjs"
+      ],
+      "title": "loadLedger silently swallows parse errors, causing subsequent writes to overwrite .certify/ledger.json",
+      "why": "Any JSON.parse or read error on an existing .certify/ledger.json is caught and replaced with defaultLedger(), so addFindings/updateFinding wipes prior findings and runDoctor reports healthy on corruption.",
+      "fix": "Only return defaultLedger() when the file does not exist (ENOENT); throw a contextual error on read/parse failures and surface it as a P0 ledger_corrupt issue in doctor.mjs.",
+      "behavior_risk": "Low: missing and valid ledgers behave identically; corrupted ledgers fail loudly instead of being erased.",
+      "fingerprints": {
+        "skills/certify/scripts/certify_cli/core/ledger.mjs": "sha256:e904473c2b0ac720"
+      },
+      "created_at": "2026-12-26T00:24:38Z",
+      "updated_at": "2026-12-26T00:28:44Z",
+      "notes": [
+        {
+          "at": "2026-12-26T00:28:44Z",
+          "text": "Fixed and verified with regression tests"
+        }
+      ]
+    },
+    {
+      "id": "C3",
+      "status": "fixed",
+      "severity": "P1",
+      "category": "correctness",
+      "component": "cli-entry",
+      "rule": "",
+      "files": [
+        "skills/certify/scripts/certify_cli/cli.mjs"
+      ],
+      "title": "parseArgs greedily consumes following positional arguments as values for boolean flags",
+      "why": "parseArgs assigns the next non-\"--\" token to any \"--flag\" without distinguishing boolean flags (--json, --diff, --all, --help), breaking calls like `certify score --json findings.json` or `certify footprint --diff src/`.",
+      "fix": "Declare explicit BOOLEAN_FLAGS and support `--flag=value` (or use Node's built-in util.parseArgs).",
+      "behavior_risk": "Low: existing trailing-flag calls remain compatible while leading/interleaved flags work reliably.",
+      "fingerprints": {
+        "skills/certify/scripts/certify_cli/cli.mjs": "sha256:803179f8bab95168"
+      },
+      "created_at": "2026-12-26T00:24:38Z",
+      "updated_at": "2026-12-26T00:28:44Z",
+      "notes": [
+        {
+          "at": "2026-12-26T00:28:44Z",
+          "text": "Fixed and verified with regression tests"
+        }
+      ]
+    },
+    {
+      "id": "C4",
+      "status": "fixed",
+      "severity": "P1",
+      "category": "correctness",
+      "component": "cli-analysis",
+      "rule": "",
+      "files": [
+        "skills/certify/scripts/certify_cli/analysis/files.mjs"
+      ],
+      "title": "isTestFilePath misclassifies production *it.* files and integrations/ directories as tests",
+      "why": "Matching `it` case-insensitively on lowercased basenames classifies production files like Audit.java, Credit.java, Limit.cs, Init.swift, Edit.php, and Split.kt as tests, and matching \"integrations\" misclassifies production connector dirs.",
+      "fix": "Match Java/Kotlin Failsafe `IT` suffixes case-sensitively against the original basename and remove \"integrations\" from the test-directory allowlist.",
+      "behavior_risk": "Low: real *IT.java / *IT.kt tests remain matched while production files stop being misclassified.",
+      "fingerprints": {
+        "skills/certify/scripts/certify_cli/analysis/files.mjs": "sha256:1fe3959f6bc5e3d3"
+      },
+      "created_at": "2026-12-26T00:24:38Z",
+      "updated_at": "2026-12-26T00:28:45Z",
+      "notes": [
+        {
+          "at": "2026-12-26T00:28:45Z",
+          "text": "Fixed and verified with regression tests"
+        }
+      ]
+    },
+    {
+      "id": "C5",
+      "status": "fixed",
+      "severity": "P1",
+      "category": "correctness",
+      "component": "cli-analysis",
+      "rule": "",
+      "files": [
+        "skills/certify/scripts/certify_cli/analysis/footprint.mjs"
+      ],
+      "title": "extractInlineRustTestText slices to EOF from first #[cfg(test)], and JS/TS regex matches regex.test()",
+      "why": "Top-of-file `#[cfg(test)] use ...;` or `#[cfg(test)] mod tests;` causes all subsequent Rust production code to be counted as test LOC; JS/TS TEST_CASE_PATTERNS matches `regex.test(str)`.",
+      "fix": "Scan each #[cfg(test)] item and extract only attached `{ ... }` blocks (skipping `;`-terminated declarations); disallow a preceding `.` in JS/TS test/it matching.",
+      "behavior_risk": "Low: standard inline test modules behave identically while top-of-file attributes and regex.test() stop skewing counts.",
+      "fingerprints": {
+        "skills/certify/scripts/certify_cli/analysis/footprint.mjs": "sha256:cc159a1f597b0792"
+      },
+      "created_at": "2026-12-26T00:24:38Z",
+      "updated_at": "2026-12-26T00:28:45Z",
+      "notes": [
+        {
+          "at": "2026-12-26T00:28:45Z",
+          "text": "Fixed and verified with regression tests"
+        }
+      ]
+    },
+    {
+      "id": "C6",
+      "status": "fixed",
+      "severity": "P2",
+      "category": "correctness",
+      "component": "cli-analysis",
+      "rule": "",
+      "files": [
+        "skills/certify/scripts/certify_cli/analysis/files.mjs"
+      ],
+      "title": "collectTargetFiles returns 0 files when passed '.' or an absolute directory path inside the repo",
+      "why": "The directory branch checks `rel.startsWith(prefix)` against un-relativized `rawTarget` instead of computing `path.relative(cfg.repoRoot, abs)`.",
+      "fix": "Compute `relDir = normalizeRelPath(path.relative(cfg.repoRoot, abs))` and treat empty or `.` as the full repo.",
+      "behavior_risk": "None: relative subdirs stay identical while `.` and absolute in-repo paths resolve.",
+      "fingerprints": {
+        "skills/certify/scripts/certify_cli/analysis/files.mjs": "sha256:1fe3959f6bc5e3d3"
+      },
+      "created_at": "2026-12-26T00:24:38Z",
+      "updated_at": "2026-12-26T00:28:45Z",
+      "notes": [
+        {
+          "at": "2026-12-26T00:28:45Z",
+          "text": "Fixed and verified with regression tests"
+        }
+      ]
+    },
+    {
+      "id": "C7",
+      "status": "fixed",
+      "severity": "P2",
+      "category": "correctness",
+      "component": "cli-entry",
+      "rule": "",
+      "files": [
+        "skills/certify/scripts/certify_cli/cli.mjs"
+      ],
+      "title": "cmdCoverage summary resolves config coverage_artifact against process.cwd() instead of cfg.repoRoot",
+      "why": "Falling back to `cfg.coverageArtifact` passes a repo-relative path directly to `parseCoverageFile`, failing with ENOENT when `--root` differs from `process.cwd()`.",
+      "fix": "Resolve `cfg.coverageArtifact` against `cfg.repoRoot` when no positional CLI path is provided.",
+      "behavior_risk": "None: repo-root invocations are unchanged and `--root` invocations work reliably.",
+      "fingerprints": {
+        "skills/certify/scripts/certify_cli/cli.mjs": "sha256:803179f8bab95168"
+      },
+      "created_at": "2026-12-26T00:24:38Z",
+      "updated_at": "2026-12-26T00:28:45Z",
+      "notes": [
+        {
+          "at": "2026-12-26T00:28:45Z",
+          "text": "Fixed and verified with regression tests"
+        }
+      ]
+    },
+    {
+      "id": "C8",
+      "status": "fixed",
+      "severity": "P2",
+      "category": "duplication",
+      "component": "docs",
+      "rule": "",
+      "files": [
+        "docs/app.js"
+      ],
+      "title": "initWorkbench duplicates .copy-trigger click logic from initCopyButtons with drifted behavior",
+      "why": "The duplicated listener omits `.copied`/`.copy-error` classes, `copyTimers` deduplication, `announceStatus` screen-reader notifications, and timeout reset on failure.",
+      "fix": "Use event delegation on document in `initCopyButtons` for `.copy-trigger` and remove the duplicate handler in `initWorkbench`.",
+      "behavior_risk": "Low: unifies copy behavior and fixes stuck error labels in the workbench.",
+      "fingerprints": {
+        "docs/app.js": "sha256:cf5c0d772025145d"
+      },
+      "created_at": "2026-12-26T00:24:38Z",
+      "updated_at": "2026-12-26T00:28:45Z",
+      "notes": [
+        {
+          "at": "2026-12-26T00:28:45Z",
+          "text": "Fixed and verified with regression tests"
+        }
+      ]
+    },
+    {
+      "id": "C9",
+      "status": "fixed",
+      "severity": "P2",
+      "category": "simplicity",
+      "component": "cli-core",
+      "rule": "",
+      "files": [
+        "skills/certify/scripts/certify_cli/core/config.mjs"
+      ],
+      "title": "Unused updateCertifyConfig export and cfg.matchingWaiver method in config.mjs",
+      "why": "Both symbols have zero callers across the CLI, analyzers, coverage modules, and test suite.",
+      "fix": "Remove dead symbols until a live caller needs them.",
+      "behavior_risk": "None: unreferenced anywhere in the repository.",
+      "fingerprints": {
+        "skills/certify/scripts/certify_cli/core/config.mjs": "sha256:e4acf2f9d8dd5ec7"
+      },
+      "created_at": "2026-12-26T00:24:38Z",
+      "updated_at": "2026-12-26T00:28:45Z",
+      "notes": [
+        {
+          "at": "2026-12-26T00:28:45Z",
+          "text": "Fixed and verified with regression tests"
+        }
+      ]
+    }
+  ]
+}

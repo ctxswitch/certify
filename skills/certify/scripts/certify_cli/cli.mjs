@@ -4,7 +4,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { loadConfig } from "./core/config.mjs";
+import { globMatch, loadConfig, normalizeRelPath } from "./core/config.mjs";
 import { addFindings, listFindings, openSummary, updateFinding } from "./core/ledger.mjs";
 import { computeScore } from "./core/scoring.mjs";
 import { collectGitDiff, gitChangedFiles } from "./analysis/files.mjs";
@@ -14,25 +14,74 @@ import { runDoctor } from "./analysis/doctor.mjs";
 import { parseCoverageFile } from "./coverage/parsers.mjs";
 import { compareCoverage, summarizeCoverage, uncoveredClusters } from "./coverage/compare.mjs";
 
+const BOOLEAN_FLAGS = new Set(["json", "diff", "all", "help"]);
+
 function parseArgs(argv) {
   const flags = {};
   const positionals = [];
   for (let i = 0; i < argv.length; i += 1) {
     const tok = argv[i];
+    if (tok === "--") {
+      positionals.push(...argv.slice(i + 1));
+      break;
+    }
     if (tok.startsWith("--")) {
-      const key = tok.slice(2);
-      const next = argv[i + 1];
-      if (next && !next.startsWith("--")) {
-        flags[key] = next;
-        i += 1;
+      const body = tok.slice(2);
+      const eq = body.indexOf("=");
+      if (eq !== -1) {
+        flags[body.slice(0, eq)] = body.slice(eq + 1);
+      } else if (BOOLEAN_FLAGS.has(body)) {
+        flags[body] = true;
       } else {
-        flags[key] = true;
+        const next = argv[i + 1];
+        if (next && !next.startsWith("--")) {
+          flags[body] = next;
+          i += 1;
+        } else {
+          flags[body] = true;
+        }
       }
     } else {
       positionals.push(tok);
     }
   }
   return { flags, positionals };
+}
+
+function resolveGlobArtifact(repoRoot, pattern) {
+  const matches = [];
+  function walk(dir) {
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (entry.name === ".git" || entry.name === "node_modules") continue;
+      const abs = path.join(dir, entry.name);
+      const rel = normalizeRelPath(path.relative(repoRoot, abs));
+      if (entry.isDirectory()) {
+        walk(abs);
+      } else if (entry.isFile() && globMatch(rel, pattern)) {
+        matches.push({ abs, mtimeMs: fs.statSync(abs).mtimeMs });
+      }
+    }
+  }
+  walk(repoRoot);
+  matches.sort((a, b) => b.mtimeMs - a.mtimeMs);
+  return matches[0]?.abs || null;
+}
+
+function resolveCoveragePath(cfg, explicitPath) {
+  if (explicitPath) return path.resolve(explicitPath);
+  if (!cfg.coverageArtifact) return null;
+  if (cfg.coverageArtifact.includes("*") || cfg.coverageArtifact.includes("?")) {
+    const resolved = resolveGlobArtifact(cfg.repoRoot, cfg.coverageArtifact);
+    if (!resolved) throw new Error(`No coverage artifact matching glob "${cfg.coverageArtifact}" in ${cfg.repoRoot}`);
+    return resolved;
+  }
+  return path.resolve(cfg.repoRoot, cfg.coverageArtifact);
 }
 
 function outJson(data) {
@@ -98,7 +147,7 @@ function cmdCoverage(cfg, positionals, flags) {
   const format = typeof flags.format === "string" ? flags.format : cfg.coverageFormat || "auto";
 
   if (sub === "summary") {
-    const file = positionals[1] || cfg.coverageArtifact;
+    const file = resolveCoveragePath(cfg, positionals[1]);
     if (!file) throw new Error("Usage: certify coverage summary <coverage-file> [--format <fmt>] [--json]");
     const parsed = parseCoverageFile(file, { format, repoRoot: cfg.repoRoot });
     const summary = summarizeCoverage(parsed);

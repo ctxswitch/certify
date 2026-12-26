@@ -1,0 +1,87 @@
+{
+  "schema": 1,
+  "base_branch": "main",
+  "ignore_paths": [
+    ".git/**",
+    ".clarity/**",
+    ".certify/**",
+    ".agents/**",
+    ".gemini/**",
+    ".cache/**",
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/build/**"
+  ],
+  "verify_commands": [
+    "node --test scripts/tests/certify.test.mjs"
+  ],
+  "rules": [
+    {
+      "id": "layered-cli-dag",
+      "name": "Layered CLI DAG",
+      "statement": "CLI modules flow strictly downward (cli-entry -> cli-analysis / cli-coverage -> cli-core) with zero upward imports, peer coupling between cli-analysis and cli-coverage, or component cycles.",
+      "applies_to": ["cli-core", "cli-analysis", "cli-coverage", "cli-entry"]
+    },
+    {
+      "id": "isolated-docs-site",
+      "name": "Isolated Docs Site",
+      "statement": "The static GitHub Pages docs site (docs) stays browser-safe and must never import or depend on Node CLI modules, and vice versa.",
+      "applies_to": ["docs", "cli-core", "cli-analysis", "cli-coverage", "cli-entry"]
+    },
+    {
+      "id": "single-state-owner",
+      "name": "Single State Owner",
+      "statement": "Only cli-core (config.mjs and ledger.mjs) may write .certify/config.json or .certify/ledger.json; analysis, coverage, and entrypoint modules never mutate .certify files directly.",
+      "applies_to": ["cli-core", "cli-analysis", "cli-coverage", "cli-entry"]
+    }
+  ],
+  "components": [
+    {
+      "name": "cli-core",
+      "paths": [
+        "skills/certify/scripts/certify_cli/core/**"
+      ],
+      "owns": "Config loading and glob matching, .certify/ledger.json persistence, and deterministic 1-4 median scoring.",
+      "must_not_know": "File/footprint analyzers, coverage report parsers, CLI argument parsing, or docs site code.",
+      "forbid_imports": ["cli-analysis", "cli-coverage", "cli-entry", "docs"]
+    },
+    {
+      "name": "cli-analysis",
+      "paths": [
+        "skills/certify/scripts/certify_cli/analysis/**"
+      ],
+      "owns": "Git-aware file discovery, 13-language test footprint and reliability scanning, tooling discovery, and config/ledger doctor.",
+      "must_not_know": "Coverage report parsing/diffing, CLI entrypoint wiring, or docs site code.",
+      "forbid_imports": ["cli-coverage", "cli-entry", "docs"]
+    },
+    {
+      "name": "cli-coverage",
+      "paths": [
+        "skills/certify/scripts/certify_cli/coverage/**"
+      ],
+      "owns": "Zero-dependency parsers for LCOV, Go coverprofile, Cobertura XML, Istanbul/V8 JSON, and LLVM-cov JSON, plus per-file/per-line coverage diffing.",
+      "must_not_know": "Repository discovery, test footprint scanning, ledger/doctor logic, CLI entrypoint wiring, or docs site code.",
+      "forbid_imports": ["cli-analysis", "cli-entry", "docs"]
+    },
+    {
+      "name": "cli-entry",
+      "paths": [
+        "skills/certify/scripts/certify_cli/cli.mjs"
+      ],
+      "owns": "Thin CLI argument parsing, output formatting, and subcommand dispatch.",
+      "must_not_know": "Static docs site browser DOM code.",
+      "forbid_imports": ["docs"],
+      "entrypoints": ["skills/certify/scripts/certify_cli/cli.mjs"]
+    },
+    {
+      "name": "docs",
+      "paths": [
+        "docs/**"
+      ],
+      "owns": "Static GitHub Pages landing site, interactive 11-command workbench, and Agent Installation guide.",
+      "must_not_know": "Node CLI implementation internals.",
+      "forbid_imports": ["cli-core", "cli-analysis", "cli-coverage", "cli-entry"]
+    }
+  ],
+  "waivers": []
+}
