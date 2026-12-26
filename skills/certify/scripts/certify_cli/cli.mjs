@@ -137,8 +137,8 @@ function cmdFootprint(cfg, positionals, flags) {
   if (flags.json) return outJson(res);
   process.stdout.write(
     `Scope: ${res.scope}\n` +
-      `Test files: ${res.test_file_count} (+${res.inline_test_file_count} inline) | Cases: ${res.test_cases} | Test LOC: ${res.test_loc} | Prod LOC: ${res.prod_loc}\n` +
-      `Reliability hints: ${res.reliability_signals.length} file(s) with static isolation/determinism hints\n`,
+      `Test files: ${res.test_file_count} (+${res.inline_test_file_count} inline, ${res.existing_scaffolding.length} shared helper(s)) | Cases: ${res.test_cases} | Test LOC: ${res.test_loc} | Prod LOC: ${res.prod_loc}\n` +
+      `Reliability hints: ${res.reliability_signals.length} file(s) | Sprawl/scaffolding hints: ${res.sprawl_signals.length} file(s)${res.repeated_module_mocks.length ? `, ${res.repeated_module_mocks.length} repeated mock target(s)` : ""}\n`,
   );
 }
 
@@ -199,6 +199,9 @@ function cmdDiff(cfg, flags) {
       out: flags.out,
       changed_files: res.changed_files,
       untracked_files: res.untracked_files,
+      prod_files_changed: res.prod_files_changed,
+      test_files_changed: res.test_files_changed,
+      test_helper_files_changed: res.test_helper_files_changed,
       bytes: Buffer.byteLength(res.diff, "utf8"),
     };
     if (flags.json) return outJson(meta);

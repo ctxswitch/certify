@@ -4,7 +4,8 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { collectTargetFiles, isTestFilePath, languageForFile } from "./files.mjs";
+import { collectTargetFiles, isTestFilePath, isTestHelperPath, languageForFile, walkRepoFiles } from "./files.mjs";
+import { aggregateRepeatedMocks, analyzeTestSprawl } from "./sprawl.mjs";
 
 const TEST_CASE_PATTERNS = {
   rust: [
@@ -167,11 +168,31 @@ export function analyzeTestFile(repoRoot, relPath) {
   const text = fs.readFileSync(abs, "utf8");
   const totalLoc = countNonEmptyLines(text);
   const pathIsTest = isTestFilePath(relPath);
+  const pathIsHelper = isTestHelperPath(relPath);
 
   let testText = null;
   let kind = "prod";
 
-  if (pathIsTest) {
+  if (pathIsHelper) {
+    const casesInHelper = countMatches(text, TEST_CASE_PATTERNS[language]);
+    if (pathIsTest && casesInHelper > 0 && !/(?:^|\/)(?:test_utils|test-utils|testutils|testutil|__mocks__)\//.test(relPath.toLowerCase())) {
+      kind = "test_file";
+      testText = text;
+    } else {
+      return {
+        relPath,
+        language,
+        kind: "test_helper",
+        totalLoc,
+        testLoc: totalLoc,
+        prodLoc: 0,
+        testCases: casesInHelper,
+        hints: null,
+        sprawl: null,
+        moduleMockTargets: [],
+      };
+    }
+  } else if (pathIsTest) {
     kind = "test_file";
     testText = text;
   } else if (language === "rust") {
@@ -198,6 +219,8 @@ export function analyzeTestFile(repoRoot, relPath) {
       prodLoc: totalLoc,
       testCases: 0,
       hints: null,
+      sprawl: null,
+      moduleMockTargets: [],
     };
   }
 
@@ -213,6 +236,13 @@ export function analyzeTestFile(repoRoot, relPath) {
     wall_clock_calls: countMatches(testText, [WALL_CLOCK_PATTERN]),
   };
   const hasHints = Object.values(hints).some((n) => n > 0);
+  const { signal: sprawl, moduleMockTargets } = analyzeTestSprawl({
+    relPath,
+    language,
+    kind,
+    testText,
+    testLoc,
+  });
 
   return {
     relPath,
@@ -223,17 +253,34 @@ export function analyzeTestFile(repoRoot, relPath) {
     prodLoc,
     testCases,
     hints: hasHints ? hints : null,
+    sprawl,
+    moduleMockTargets,
   };
+}
+
+function collectRepoScaffolding(cfg) {
+  const helpers = [];
+  for (const rel of walkRepoFiles(cfg)) {
+    if (!isTestHelperPath(rel)) continue;
+    const info = analyzeTestFile(cfg.repoRoot, rel);
+    if (info && info.kind === "test_helper") {
+      helpers.push({ file: rel, language: info.language, loc: info.totalLoc });
+    }
+  }
+  return helpers;
 }
 
 export function measureFootprint(cfg, opts = {}) {
   const { files, scope } = collectTargetFiles(cfg, opts);
   const testFiles = [];
   const inlineTestFiles = [];
+  const testHelperFiles = [];
   const prodFiles = [];
   const byLanguage = {};
   const bySuite = {};
   const reliabilitySignals = [];
+  const sprawlSignals = [];
+  const mockFilesByTarget = new Map();
 
   let totalTestLoc = 0;
   let totalProdLoc = 0;
@@ -246,6 +293,7 @@ export function measureFootprint(cfg, opts = {}) {
     const langBucket = (byLanguage[info.language] ??= {
       test_files: 0,
       inline_test_files: 0,
+      test_helper_files: 0,
       prod_files: 0,
       test_cases: 0,
       test_loc: 0,
@@ -257,6 +305,7 @@ export function measureFootprint(cfg, opts = {}) {
     const suiteBucket = (bySuite[suiteName] ??= {
       test_files: [],
       inline_test_files: [],
+      test_helper_files: [],
       prod_files: [],
       test_cases: 0,
       test_loc: 0,
@@ -273,7 +322,15 @@ export function measureFootprint(cfg, opts = {}) {
     suiteBucket.prod_loc += info.prodLoc;
     suiteBucket.test_cases += info.testCases;
 
-    if (info.kind === "test_file") {
+    if (info.kind === "test_helper") {
+      testHelperFiles.push({
+        file: rel,
+        language: info.language,
+        loc: info.totalLoc,
+      });
+      langBucket.test_helper_files += 1;
+      suiteBucket.test_helper_files.push(rel);
+    } else if (info.kind === "test_file") {
       testFiles.push({
         file: rel,
         language: info.language,
@@ -306,13 +363,24 @@ export function measureFootprint(cfg, opts = {}) {
         ...info.hints,
       });
     }
+    if (info.sprawl) {
+      sprawlSignals.push(info.sprawl);
+    }
+    for (const target of info.moduleMockTargets || []) {
+      const list = mockFilesByTarget.get(target) || [];
+      list.push(rel);
+      mockFilesByTarget.set(target, list);
+    }
   }
+
+  const existingScaffolding = scope === "all" ? testHelperFiles : collectRepoScaffolding(cfg);
 
   return {
     scope,
     files_scanned: files.length,
     test_file_count: testFiles.length,
     inline_test_file_count: inlineTestFiles.length,
+    test_helper_file_count: testHelperFiles.length,
     prod_file_count: prodFiles.length,
     test_cases: totalCases,
     test_loc: totalTestLoc,
@@ -322,6 +390,9 @@ export function measureFootprint(cfg, opts = {}) {
     by_suite: bySuite,
     test_files: testFiles,
     inline_test_files: inlineTestFiles,
+    existing_scaffolding: existingScaffolding,
     reliability_signals: reliabilitySignals,
+    sprawl_signals: sprawlSignals,
+    repeated_module_mocks: aggregateRepeatedMocks(mockFilesByTarget),
   };
 }

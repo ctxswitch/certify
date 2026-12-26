@@ -110,6 +110,45 @@ export function isTestFilePath(relPath) {
   return false;
 }
 
+const HELPER_DIR_SEGMENTS = new Set([
+  "test_utils",
+  "test-utils",
+  "testutils",
+  "test_helpers",
+  "test-helpers",
+  "testhelpers",
+  "testutil",
+  "fakes",
+  "mocks",
+  "__mocks__",
+  "fixtures",
+]);
+
+const HELPER_BASENAME_RE =
+  /^(?:helpers?|test_helpers?|testhelpers?|setup|conftest|harness|mock_?server|fake_[a-z0-9_]+|mod|lib)\.[a-z0-9]+$/i;
+
+export function isTestHelperPath(relPath) {
+  const norm = normalizeRelPath(relPath);
+  const lower = norm.toLowerCase();
+  const parts = lower.split("/");
+  const base = parts[parts.length - 1] || "";
+
+  if (parts.some((seg) => HELPER_DIR_SEGMENTS.has(seg))) {
+    return true;
+  }
+
+  if (isTestFilePath(norm)) {
+    if (parts.includes("common") || parts.includes("support") || parts.includes("shared")) {
+      return true;
+    }
+    if (HELPER_BASENAME_RE.test(base) && !/\.(test|spec|e2e)\.[a-z0-9]+$/i.test(base)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 export function gitChangedFiles(repoRoot, baseBranch) {
   const files = new Set();
   const commands = [
@@ -175,10 +214,23 @@ export function collectGitDiff(cfg, baseBranch) {
     sections.push(`# Untracked files (inspect with read_file)\n${untrackedFiles.map((f) => `- ${f}`).join("\n")}\n`);
   }
 
+  const prodFilesChanged = [];
+  const testFilesChanged = [];
+  const testHelperFilesChanged = [];
+  for (const f of changedFiles) {
+    if (!isSupportedFile(f)) continue;
+    if (isTestHelperPath(f)) testHelperFilesChanged.push(f);
+    else if (isTestFilePath(f)) testFilesChanged.push(f);
+    else prodFilesChanged.push(f);
+  }
+
   return {
     base_branch: base,
     changed_files: changedFiles,
     untracked_files: untrackedFiles,
+    prod_files_changed: prodFilesChanged,
+    test_files_changed: testFilesChanged,
+    test_helper_files_changed: testHelperFilesChanged,
     diff: sections.join("\n"),
   };
 }

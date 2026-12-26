@@ -1,6 +1,6 @@
 ---
 name: certify
-version: 0.1.4
+version: 0.1.5
 description: >-
   Stateful test-suite auditing, coverage-gated pruning, and behavioral proof
   for AI coding agents. Use when the user asks for a test audit, PR or diff
@@ -33,7 +33,7 @@ Run `<skill-dir>/scripts/certify context` once per session from the project root
 | | `doctor` | Diagnose & repair dead globs, broken commands, unused waivers, orphaned ledger entries & leftover run caches | [reference/doctor.md](reference/doctor.md) |
 | **Evaluate** | `audit [diff\|target]` | Isolated audit of a branch/PR diff, test suite, path, or full repo across coverage, assertions, redundancy, signal & reliability | [reference/audit.md](reference/audit.md) |
 | **Act** | `prune [target\|IDs]` | Delete exact duplicates, pedantic permutations, dependency-only & zero-assertion tests under a strict zero-regression coverage gate | [reference/prune.md](reference/prune.md) |
-| | `consolidate [target\|IDs]` | Merge overlapping cases and duplicated heavy fixtures into parameterized or shared-fixture tests with zero coverage drop | [reference/consolidate.md](reference/consolidate.md) |
+| | `consolidate [target\|IDs]` | Merge overlapping cases and duplicated fixtures/scaffolding into shared harnesses and break up mega-tests or inline `src/` integration bloat with zero coverage drop | [reference/consolidate.md](reference/consolidate.md) |
 | | `tighten [target\|IDs]` | Upgrade weak/vacuous checks, tautological mocks & implementation-coupled assertions into observable contract checks for the same claim | [reference/tighten.md](reference/tighten.md) |
 | | `isolate [target\|IDs]` | Eliminate shared mutable state, leaked globals/env/files/DB rows, hardcoded ports, external network calls & test-order/parallel contention | [reference/isolate.md](reference/isolate.md) |
 | | `harden [target\|IDs]` | Eliminate async race conditions, unordered collection/SQL assertions, unseeded randomness, clock/timezone drift & arbitrary timing waits | [reference/harden.md](reference/harden.md) |
@@ -51,6 +51,7 @@ Run `<skill-dir>/scripts/certify context` once per session from the project root
 1. **Isolated auditor:** `audit` MUST delegate inspection to one fresh read-only sub-agent whenever a sub-agent tool is exposed. Only fall back inline if no sub-agent tool exists, and prefix the report with `⚠️ DEGRADED: inline audit (no sub-agent tool exposed)`.
 2. **Mechanical coverage non-regression:** `prune`, `consolidate`, `tighten`, `isolate`, and `harden` MUST capture the canonical baseline before editing and verify via `<skill-dir>/scripts/certify coverage compare` (when a supported coverage report exists) that **no file, line, branch, or function metric regressed**. Never average away a loss in one file with a gain elsewhere.
 3. **Never mix reduction with new coverage:** Do not add tests for uncovered paths during `prune` or `consolidate`. Complete reduction against the original baseline first; run `cover` from a fresh post-cleanup baseline.
-4. **Never edit production code:** `certify` edits tests, test helpers, and test fixtures only. Production bugs or untestable designs are logged as findings, never refactored mid-run.
-5. **Deliver before bookkeeping:** `audit` always presents the full report + `1–4` rating + ordered **Recommended Actions** first, persists findings to `.certify/ledger.json`, and closes with targeted triage questions last.
-6. **Never stall or prompt-loop:** `<skill-dir>/scripts/certify` is 100% local/offline Node stdlib—run it sandboxed. In `audit`, run deterministic commands and coverage capture in the main session first, write artifacts to `/tmp/` or `.cache/certify/`, and instruct the sub-agent to use `read_file` **only—never shell commands**.
+4. **Never edit production code:** `certify` edits tests, test helpers, and test fixtures only (verify `prod_files_changed` is empty via `certify diff --json`). Production bugs or untestable designs are logged as findings, never refactored mid-run.
+5. **Reuse existing scaffolding & prevent test sprawl:** Before writing new helpers or fakes, inspect `existing_scaffolding` from `certify footprint`; never reinvent shared harnesses, hand-roll fake third-party protocol servers to chase coverage, or pack unrelated contracts into 150–600 line mega-tests.
+6. **Deliver before bookkeeping:** `audit` always presents the full report + `1–4` rating + ordered **Recommended Actions** first, persists findings to `.certify/ledger.json`, and closes with targeted triage questions last.
+7. **Never stall or prompt-loop:** `<skill-dir>/scripts/certify` is 100% local/offline Node stdlib—run it sandboxed. In `audit`, run deterministic commands and coverage capture in the main session first, write artifacts to `/tmp/` or `.cache/certify/`, and instruct the sub-agent to use `read_file` **only—never shell commands**.

@@ -1,6 +1,6 @@
 # Certify Consolidate
 
-Merge valid overlapping test cases and duplicated heavy fixtures (e.g. separate DB spin-ups, HTTP servers, or copy-pasted arrangement blocks per single-assertion check) into clean parameterized/table-driven or shared-fixture contract tests—without hiding distinct failures or dropping coverage.
+Merge valid overlapping test cases and duplicated heavy fixtures/scaffolding (e.g. separate DB spin-ups, duplicated inline HTTP mock servers, repeated `vi.mock` boilerplate, or copy-pasted arrangement blocks) into shared harnesses and clean parameterized contract tests—and break up kitchen-sink mega-tests or inline `#[cfg(test)]` integration bloat in `src/` without hiding distinct failures or dropping coverage.
 
 **Hard boundaries:**
 - Keep every distinct locally owned claim intact; do not silently drop edge cases (delete dead duplicates separately via [prune.md](prune.md)).
@@ -18,7 +18,9 @@ Read `<skill-dir>/reference/test-anti-patterns.md` and [run-format.md](run-forma
 ## Step 2: Plan clean consolidations
 
 For each target group (from ledger `T<n>` IDs or the target scope):
+- Inspect `existing_scaffolding` from `certify footprint` first: migrate duplicated inline mock servers, fake clients, or repeated `vi.mock` / router wrappers into the repo's existing shared test helper crate/module (`test_utils/`, `tests/common/`, `src/test/helpers.*`) rather than creating another local copy.
 - Combine cases only when they exercise **one shared contract or rule** and can retain clear **case-level failure identification** (descriptive case names, failure messages showing which case failed).
+- Split kitchen-sink mega-tests (`>= 120` lines packing unrelated contracts or mid-test `unmount()` blocks) into focused per-contract tests (~20–80 lines) sharing one clean harness, and move large (`>= 150` LOC) or mock-server inline `#[cfg(test)]` suites out of `src/` into `tests/`.
 - Consolidate heavy fixtures (Postgres instances, temp repos, mock servers) by sharing read-only setup or isolating per-case state cleanly inside a shared harness—never introduce cross-test state pollution!
 - Keep tests separate when combining them would mix unrelated contracts, hide which behavior broke, or force convoluted conditional assertions.
 

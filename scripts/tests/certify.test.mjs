@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { globMatch, loadConfig } from "../../skills/certify/scripts/certify_cli/core/config.mjs";
 import { addFindings, listFindings, loadLedger, openSummary, updateFinding } from "../../skills/certify/scripts/certify_cli/core/ledger.mjs";
 import { ALL_CATEGORIES, computeScore, medianRating } from "../../skills/certify/scripts/certify_cli/core/scoring.mjs";
-import { collectGitDiff, collectTargetFiles, isTestFilePath, walkRepoFiles } from "../../skills/certify/scripts/certify_cli/analysis/files.mjs";
+import { collectGitDiff, collectTargetFiles, isTestFilePath, isTestHelperPath, walkRepoFiles } from "../../skills/certify/scripts/certify_cli/analysis/files.mjs";
 import { measureFootprint } from "../../skills/certify/scripts/certify_cli/analysis/footprint.mjs";
 import { discoverRepo } from "../../skills/certify/scripts/certify_cli/analysis/discover.mjs";
 import { runDoctor } from "../../skills/certify/scripts/certify_cli/analysis/doctor.mjs";
@@ -830,5 +830,128 @@ test("evaluates non-stale ledger findings, openSummary counts, filters, unknown 
     assert.equal(summary.by_severity.P1, 1);
 
     assert.equal(updateFinding(cfg, "T999", { status: "fixed" }), null);
+  });
+});
+
+test("classifies shared test scaffolding, detects test sprawl/mega-tests/repeated mocks, and splits diff files by prod vs test", () => {
+  withTempRepo((dir) => {
+    assert.equal(isTestHelperPath("crates/test_utils/src/kube.rs"), true);
+    assert.equal(isTestHelperPath("crates/server/tests/server/common/mod.rs"), true);
+    assert.equal(isTestHelperPath("ui/src/test/helpers.tsx"), true);
+    assert.equal(isTestHelperPath("src/app.ts"), false);
+
+    writeFile(dir, "crates/test_utils/src/kube.rs", "pub fn validating_client() {}\n");
+    writeFile(dir, "crates/server/tests/server/common/mod.rs", "pub fn setup() {}\n");
+    writeFile(dir, "ui/src/test/helpers.tsx", "export function makeAuthState() { return {}; }\n");
+
+    // Inline #[cfg(test)] integration bloat with TcpListener/axum inside src/
+    writeFile(
+      dir,
+      "crates/server/src/driver.rs",
+      [
+        "pub fn send() -> bool { true }",
+        "#[cfg(test)]",
+        "mod tests {",
+        "  #[tokio::test]",
+        "  async fn inline_server_test() {",
+        '    let _ = TcpListener::bind("127.0.0.1:0");',
+        "    let _ = axum::serve(l, app);",
+        "  }",
+        "}",
+      ].join("\n"),
+    );
+
+    // Oversized Rust test file with a 130-line mega-test
+    const megaRustBody = Array.from({ length: 125 }, (_, i) => `  let v${i} = ${i};`).join("\n");
+    const fillerLines = Array.from({ length: 390 }, (_, i) => `fn helper_${i}() -> usize { ${i} }`).join("\n");
+    writeFile(
+      dir,
+      "crates/cache/tests/store_contract.rs",
+      `#[tokio::test]\nasync fn giant_cloud_mock_test() {\n  let _ = TcpListener::bind("127.0.0.1:0");\n${megaRustBody}\n}\n${fillerLines}\n`,
+    );
+
+    // Three UI test files repeating vi.mock("@/api/clients") + one with 4 mocks and mid-test unmount()
+    for (const name of ["A", "B", "C"]) {
+      const extraMocks =
+        name === "A"
+          ? 'vi.mock("@/a", () => ({}));\nvi.mock("@/b", () => ({}));\nvi.mock("@/c", () => ({}));\n'
+          : "";
+      const unmountCall = name === "A" ? "  unmount();\n" : "";
+      writeFile(
+        dir,
+        `ui/src/features/${name}.test.tsx`,
+        `vi.mock("@/api/clients", () => ({}));\n${extraMocks}it("renders ${name}", () => {\n${unmountCall}  expect(1).toBe(1);\n});\n`,
+      );
+    }
+
+    // Go and Python mega-tests
+    const goLines = Array.from({ length: 125 }, (_, i) => `  _ = ${i}`).join("\n");
+    writeFile(dir, "pkg/big_test.go", `package pkg\nfunc TestHuge(t *testing.T) {\n${goLines}\n}\n`);
+    const pyLines = Array.from({ length: 125 }, (_, i) => `    x = ${i}`).join("\n");
+    writeFile(dir, "tests/test_big.py", `def test_huge():\n${pyLines}\n`);
+
+    const cfg = loadConfig(dir);
+    const fp = measureFootprint(cfg, { scanAll: true });
+
+    // Shared scaffolding is classified as test_helper (never prod) and surfaced in existing_scaffolding
+    assert.deepEqual(
+      fp.existing_scaffolding.map((h) => h.file),
+      [
+        "crates/server/tests/server/common/mod.rs",
+        "crates/test_utils/src/kube.rs",
+        "ui/src/test/helpers.tsx",
+      ],
+    );
+    assert.equal(fp.test_helper_file_count, 3);
+    assert.equal(fp.prod_file_count, 0);
+
+    // Scoped footprint still returns repo-wide existing_scaffolding
+    const scoped = measureFootprint(cfg, { targets: ["ui/src/features/A.test.tsx"] });
+    assert.equal(scoped.existing_scaffolding.length, 3);
+
+    // Sprawl signals catch oversized file, mega-tests, inline server bloat, heavy mocks, mid-test unmount
+    const byFile = new Map(fp.sprawl_signals.map((s) => [s.file, s]));
+    const storeSig = byFile.get("crates/cache/tests/store_contract.rs");
+    assert.equal(storeSig.oversized_test_file, true);
+    assert.equal(storeSig.mega_tests[0].name, "giant_cloud_mock_test");
+    assert.equal(storeSig.inline_mock_servers, 1);
+
+    const driverSig = byFile.get("crates/server/src/driver.rs");
+    assert.equal(driverSig.inline_test_bloat, true);
+    assert.equal(driverSig.inline_mock_servers, 2);
+
+    const uiASig = byFile.get("ui/src/features/A.test.tsx");
+    assert.equal(uiASig.module_mocks, 4);
+    assert.equal(uiASig.mid_test_unmounts, 1);
+
+    assert.equal(byFile.get("pkg/big_test.go").mega_tests[0].name, "TestHuge");
+    assert.equal(byFile.get("tests/test_big.py").mega_tests[0].name, "test_huge");
+
+    assert.deepEqual(fp.repeated_module_mocks, [
+      {
+        target: "@/api/clients",
+        count: 3,
+        files: [
+          "ui/src/features/A.test.tsx",
+          "ui/src/features/B.test.tsx",
+          "ui/src/features/C.test.tsx",
+        ],
+      },
+    ]);
+
+    // collectGitDiff reports prod_files_changed vs test_files_changed vs test_helper_files_changed
+    execFileSync("git", ["init", "-b", "main"], { cwd: dir, stdio: "ignore" });
+    execFileSync("git", ["config", "user.email", "t@example.com"], { cwd: dir, stdio: "ignore" });
+    execFileSync("git", ["config", "user.name", "Test"], { cwd: dir, stdio: "ignore" });
+    execFileSync("git", ["add", "."], { cwd: dir, stdio: "ignore" });
+    execFileSync("git", ["commit", "-m", "init"], { cwd: dir, stdio: "ignore" });
+    writeFile(dir, "crates/server/src/prod_only.rs", "pub fn live() {}\n");
+    writeFile(dir, "crates/server/tests/new_test.rs", "#[test] fn ok() {}\n");
+    writeFile(dir, "crates/test_utils/src/new_helper.rs", "pub fn h() {}\n");
+
+    const diff = collectGitDiff(loadConfig(dir), "main");
+    assert.deepEqual(diff.prod_files_changed, ["crates/server/src/prod_only.rs"]);
+    assert.deepEqual(diff.test_files_changed, ["crates/server/tests/new_test.rs"]);
+    assert.deepEqual(diff.test_helper_files_changed, ["crates/test_utils/src/new_helper.rs"]);
   });
 });

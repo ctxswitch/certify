@@ -4,30 +4,33 @@ From a **clean, post-cleanup coverage baseline**, add focused contract tests for
 
 **Hard boundaries:**
 - Always run from a fresh baseline separate from `prune` or `consolidate` so coverage gains are measured honestly.
+- **Reuse existing scaffolding first:** Inspect `existing_scaffolding` from `certify footprint` (`test_utils/`, `tests/common/`, `src/test/helpers.*`, existing mock servers) before writing any test helper or fake. Extend existing harnesses rather than writing inline mock servers or repeating `vi.mock` boilerplate.
+- **No kitchen-sink mega-tests or fake cloud protocol servers:** Keep each test focused on one clear contract (~20–80 lines) so failures localize cleanly. Never pack 5+ unrelated scenarios into one 150–600 line test function, never call `unmount()` mid-test to cram a second scenario into the same `it(...)`, never stuff mock-HTTP-server tests or `>= 150`-line `#[cfg(test)]` blocks into production `src/` files (put integration tests in `tests/`), and never hand-roll multi-hundred-line fake third-party protocol servers (GCS/S3/Azure/raw TCP HTTP/1.1) just to chase `lcov` lines.
 - Never write coverage-neutral tests or line-chasing unit tests for trivial forwarding, logging, generated code, or impossible defensive branches.
 - Never mock internals or edit production code when a critical behavior lacks a stable interface—record it as a production design blocker instead.
 
-## Step 1: Capture a fresh baseline
+## Step 1: Capture a fresh baseline & inventory existing scaffolding
 
 Read `<skill-dir>/reference/test-anti-patterns.md` and [run-format.md](run-format.md).
 
 1. Require the canonical test suite to pass before adding tests.
-2. Run the canonical `coverage_command` and save the baseline artifact to `.cache/certify/<session>/baseline-coverage.<ext>`.
-3. Inspect uncovered clusters (`<skill-dir>/scripts/certify coverage summary .cache/certify/<session>/baseline-coverage.<ext> --json`) and open `coverage` findings in `.certify/ledger.json`.
+2. Run `<skill-dir>/scripts/certify footprint <target> --json` and inspect `existing_scaffolding` (shared helper crates/modules across the whole repo) and existing tests in the target crate/directory so you reuse existing builders, routers, fake clients, and render wrappers.
+3. Run the canonical `coverage_command` and save the baseline artifact to `.cache/certify/<session>/baseline-coverage.<ext>`.
+4. Inspect uncovered clusters (`<skill-dir>/scripts/certify coverage summary .cache/certify/<session>/baseline-coverage.<ext> --json`) and open `coverage` findings in `.certify/ledger.json`.
 
 ## Step 2: Validate every gap before writing tests
 
 Confirm each target gap meets **all** criteria:
 1. Reachable and locally owned by this repository.
 2. Concrete failure consequence (broken authorization/isolation, corrupted/lost data, invalid state transition, ordering/idempotency break, failed recovery, or wrong external boundary translation).
-3. Reachable through a stable public interface with a clear, observable assertion (checking state, output, or exact error contract—never `is_ok()` alone).
-4. Names the **specific uncovered file, lines, branch, or function** expected to become covered.
+3. Reachable through a stable public interface with a clear, observable assertion (checking state, output, or exact error contract—never `is_ok()` alone) **without** hand-rolling a massive fake third-party protocol server or mocking 4+ sibling components.
+4. Names the **specific uncovered file, lines, branch, or function** expected to become covered, plus which **existing harness/helper** it will reuse (or where a single shared helper will live if genuinely absent).
 
-Prefer **one coherent behavior test** covering an entire uncovered rule/cluster over fragmented line-by-line unit tests.
+Keep test files modular (split by domain/subsystem before exceeding ~500 lines) and keep individual test functions focused on one contract (~20–80 lines, sharing a reusable fixture/harness rather than combining unrelated scenarios into one mega-test).
 
 ## Step 3: Write focused tests and prove the coverage delta
 
-Add tests in small behavior-level batches. After **each** batch:
+Add tests in small behavior-level batches (preferring focused PRs/commits rather than dumping 15 unrelated gaps into one multi-thousand-line commit). After **each** batch:
 1. Run focused tests and the canonical `coverage_command`.
 2. Compare against the fresh baseline:
    ```bash
@@ -37,6 +40,8 @@ Add tests in small behavior-level batches. After **each** batch:
    - `regressed: false`
    - `gains` explicitly includes the predicted file and previously uncovered lines/branches/functions. If the test produced zero coverage gain at the target location, revise or remove it—do not keep a test that failed to reach the target behavior.
 
-## Step 4: Verify reliability, close ledger, and report
+## Step 4: Mechanical self-check, close ledger, and report
 
-Confirm new tests are deterministic (no sleeps, wall-clock leaks, or shared global state), touch only test files/helpers/fixtures, close resolved `T<n>` ledger IDs, delete `.cache/certify/<session>/` once checks pass, and report the exact before/after coverage gains per file and behavior protected.
+1. Run `<skill-dir>/scripts/certify diff --json` and confirm **`prod_files_changed` is empty** (zero production code edits mixed into the test pass).
+2. Run `<skill-dir>/scripts/certify footprint --diff --json` and inspect `sprawl_signals` and `repeated_module_mocks`: fix any newly introduced mega-test (`>= 120` lines), oversized test file (`>= 500` lines), inline `#[cfg(test)]` integration bloat in `src/`, mid-test `unmount()`, or duplicated inline mock server before finishing.
+3. Confirm new tests are deterministic (no sleeps, wall-clock leaks, or shared global state), close resolved `T<n>` ledger IDs, delete `.cache/certify/<session>/` once checks pass, and report the exact before/after coverage gains per file, reused scaffolding, and behaviors protected.

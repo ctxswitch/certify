@@ -15,9 +15,9 @@ Run these concrete questions against every non-trivial test or test group in sco
 3. **The Refactor-Survival Test (Implementation Coupling)**
    *If you rename a private helper, change internal call order, or swap an internal data structure without changing externally observable behavior, does this test break?*
    If yes—and that internal detail is not an intentional public contract—the test is coupled to implementation (`tighten`).
-4. **The Cost-Per-Claim Test (Fixture & Setup Duplication)**
-   *Are multiple tests independently spinning up expensive fixtures (databases, HTTP servers, temp repos) or repeating identical setup to check tiny variations of the same contract?*
-   Consolidating them into shared-fixture or table-driven contract tests keeps case-level failure reporting while cutting runtime and maintenance cost (`consolidate`).
+4. **The Scaffolding & Cohesion Test (Reuse & Sprawl)**
+   *Does this test reuse existing shared harnesses/helpers (`test_utils/`, `tests/common/`, `src/test/helpers.*`), avoid reinventing inline mock servers or repeated `vi.mock` blocks, and stay focused on one clear contract (~20–80 lines) instead of packing 6 unrelated scenarios into a 300-line mega-test?*
+   Duplicated heavy fixtures, reinvented mock servers, repeated module mocks, inline integration bloat in `src/`, and kitchen-sink mega-tests belong to `redundancy` (`consolidate`).
 5. **The Isolation & Repeatability Test (Reliability)**
    *Does this test still pass if run alone, in reverse or shuffled order, in parallel, 10 times in a row under CPU load, or on a fresh machine in another timezone?*
    State, env, port, file, or order contamination belongs to `isolate`; async races, unordered assertions, unseeded randomness, clock drift, and timing waits belong to `harden`.
@@ -28,17 +28,22 @@ Run these concrete questions against every non-trivial test or test group in sco
 - **Happy-path-only testing:** High line coverage on normal inputs while error paths, invalid state transitions, authorization denials, boundary inputs, and recovery logic are untested.
 - **Unprotected critical invariants:** Reachable locally owned auth/tenant boundaries, data-integrity rules, idempotency guarantees, ordering invariants, or external boundary translations with zero behavioral test coverage.
 - **Missing regression tests:** Bug fixes or subtle parser/state-machine edge cases shipped without a targeted test proving the failure mode stays fixed.
+- **Low-ROI fake-protocol-server trap *(do NOT recommend `cover` for these)*:** Never chase `lcov` line coverage on thin third-party SDK/wire adapters by hand-rolling multi-hundred-line fake cloud or protocol servers (e.g., fake GCS/S3/Azure APIs or raw TCP HTTP/1.1 parsers). Those mostly prove the adapter talks to your own fake. Test locally owned request building, signing, or error mapping via small pure unit seams—or flag/waive the thin adapter.
 - *(Note: uncovered logging, generated code, trivial forwarding, or impossible defensive branches are NOT critical gaps. Untestable production code lacking a stable interface is a design blocker, not permission to mock internals.)*
 
 ### 2. Assertion Quality & Contract Fidelity (`assertions`)
 - **Vacuous / rubber-stamp assertions:** Only checking `res.is_ok()`, `err == nil`, HTTP `200`, or `len > 0` without verifying the resulting state, payload, side effect, or exact error code.
 - **Tautological mocks:** Stubbing a dependency to return `X` and asserting the test received `X`, or mocking the unit under test so real logic never executes.
+- **Over-mocking sibling components:** Mocking 4+ sibling modules/UI components (`vi.mock` / `jest.mock`) until the test only verifies synthetic stubs instead of real behavior.
 - **Implementation surveillance:** Asserting private helper calls, internal call order, exact collaborator call counts, internal struct layout, or static source-file structure (imports, filenames, helper names) instead of externally observable behavior.
 
-### 3. Redundancy & Fixture Bloat (`redundancy`)
+### 3. Redundancy, Fixture Bloat & Scaffolding Sprawl (`redundancy`)
 - **Exact duplicate coverage:** Multiple tests exercising the exact same claim under the same conditions where one survivor's assertions are at least as strong.
 - **Fragmented single-assertion suites:** Ten separate test functions spinning up ten separate Postgres databases or temp workspaces to verify minor variations of one contract.
 - **CI runtime bloat:** A handful of slow test files dominating suite wall-clock time because they repeatedly bootstrap heavy fixtures (DBs, servers, containers, full builds) for narrow checks that belong in one shared-fixture contract suite.
+- **Reinventing existing test scaffolding & mock servers:** Writing ad-hoc `TcpListener`/`axum::serve`/HTTP mock servers, fake K8s/auth servers, or repeated `vi.mock(...)` boilerplate across 3+ test files instead of reusing or extending existing shared test harnesses (`test_utils/`, `tests/common/`, `src/test/helpers.*`).
+- **Kitchen-sink mega-tests & oversized test files:** 120–600+ line single test functions (`and_and_and` tests) or mid-test `unmount()` multi-scenario packing where an early failure aborts and hides downstream contracts, or test files sprawling past ~500+ lines.
+- **Inline integration bloat in `src/`:** Large (`>= 150` LOC) `#[cfg(test)]` blocks or mock-HTTP-server integration tests stuffed inside production `src/` files instead of crate integration tests (`tests/`).
 - **Copy-pasted setup boilerplate:** Duplicated multi-step arrangement blocks drifting across test files instead of clean shared builders or parameterized cases.
 
 ### 4. Signal & Noise (`signal`)
