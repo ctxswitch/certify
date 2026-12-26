@@ -1,0 +1,304 @@
+{
+  "schema": 1,
+  "next_id": 11,
+  "findings": [
+    {
+      "id": "T1",
+      "status": "fixed",
+      "severity": "P1",
+      "category": "coverage",
+      "suite": "cli",
+      "action": "cover",
+      "files": [
+        "scripts/tests/certify.test.mjs",
+        "skills/certify/scripts/certify_cli/analysis/files.mjs"
+      ],
+      "title": "Git-aware file discovery, git diff collection, and target scoping have 0% coverage",
+      "why": "All tests use plain non-git temp directories, leaving .gitignore-respecting git ls-files discovery, collectGitDiff, and collectTargetFiles (--diff, suite, file, glob) completely unexecuted.",
+      "fix": "Add an isolated temp git-repo test exercising .gitignore filtering, collectGitDiff (branch/staged/unstaged/untracked/deleted), and collectTargetFiles for --diff, suite name, file, and glob.",
+      "coverage_evidence": "files.mjs: 68.71% lines (202/294); uncovered 130-132, 139-140, 145-185, 190-214, 251-255, 266-272, 284-290.",
+      "expected_delta": "Covers ~88 lines in files.mjs (68.71% -> ~98%+).",
+      "source": "audit",
+      "file_hashes": {
+        "scripts/tests/certify.test.mjs": "6f77d769a87b",
+        "skills/certify/scripts/certify_cli/analysis/files.mjs": "1aeff7da37c4"
+      },
+      "created_at": "2026-12-26T00:40:32.240Z",
+      "updated_at": "2026-12-26T00:48:00.538Z",
+      "notes": [
+        {
+          "at": "2026-12-26T00:48:00.538Z",
+          "text": "Covered and verified via certify coverage compare (0 regressions, +424 lines)"
+        }
+      ]
+    },
+    {
+      "id": "T2",
+      "status": "fixed",
+      "severity": "P1",
+      "category": "coverage",
+      "suite": "cli",
+      "action": "cover",
+      "files": [
+        "scripts/tests/certify.test.mjs",
+        "skills/certify/scripts/certify_cli/coverage/compare.mjs"
+      ],
+      "title": "Coverage non-regression gate omits file_missing, newly covered file, and function-level delta paths",
+      "why": "Vanishing-file detection (metric: file_missing), newly added covered files, function-coverage regressions/gains, and branch-coverage gains have 0% coverage.",
+      "fix": "Add targeted compareCoverage cases covering file_missing regression, newly covered file gain, functions_hit regression/gain, and branches_hit gain.",
+      "coverage_evidence": "compare.mjs: 89.37% lines (185/207), 62.07% branches; uncovered 102-112, 115-125 and branches in 165-196.",
+      "expected_delta": "Covers compare.mjs:102-125 (89.37% -> 100% lines; branches 62.07% -> ~90%+).",
+      "source": "audit",
+      "file_hashes": {
+        "scripts/tests/certify.test.mjs": "6f77d769a87b",
+        "skills/certify/scripts/certify_cli/coverage/compare.mjs": "7b38ea2a428d"
+      },
+      "created_at": "2026-12-26T00:40:32.240Z",
+      "updated_at": "2026-12-26T00:48:00.616Z",
+      "notes": [
+        {
+          "at": "2026-12-26T00:48:00.616Z",
+          "text": "Covered and verified via certify coverage compare (0 regressions, +424 lines)"
+        }
+      ]
+    },
+    {
+      "id": "T3",
+      "status": "fixed",
+      "severity": "P1",
+      "category": "coverage",
+      "suite": "cli",
+      "action": "cover",
+      "files": [
+        "scripts/tests/certify.test.mjs",
+        "skills/certify/scripts/certify_cli/analysis/doctor.mjs"
+      ],
+      "title": "Seven of ten runDoctor diagnostics and the healthy/P3-non-blocking gating rule are untested",
+      "why": "missing_config, missing_test_command, missing_coverage_command, dead test_paths/source_paths globs, waiver_missing_reason, orphaned_finding, leftover_run_cache, and healthy=true (including P3-only non-blocking) are never tested.",
+      "fix": "Add focused runDoctor tests covering missing config, dead globs/commands/orphaned findings, and healthy=true on clean and P3-only repos.",
+      "coverage_evidence": "doctor.mjs: 60.00% lines (81/135), 48.15% branches; uncovered 16-22, 25-30, 33-38, 43-59, 72-77, 96-101, 114-122.",
+      "expected_delta": "Covers all 54 uncovered lines in doctor.mjs (60.00% -> 100% lines).",
+      "source": "audit",
+      "file_hashes": {
+        "scripts/tests/certify.test.mjs": "6f77d769a87b",
+        "skills/certify/scripts/certify_cli/analysis/doctor.mjs": "db4972972c9d"
+      },
+      "created_at": "2026-12-26T00:40:32.240Z",
+      "updated_at": "2026-12-26T00:48:00.691Z",
+      "notes": [
+        {
+          "at": "2026-12-26T00:48:00.691Z",
+          "text": "Covered and verified via certify coverage compare (0 regressions, +424 lines)"
+        }
+      ]
+    },
+    {
+      "id": "T4",
+      "status": "fixed",
+      "severity": "P1",
+      "category": "coverage",
+      "suite": "cli",
+      "action": "cover",
+      "files": [
+        "scripts/tests/certify.test.mjs",
+        "skills/certify/scripts/certify",
+        "skills/certify/scripts/certify_cli/cli.mjs"
+      ],
+      "title": "CLI subcommands (ledger, doctor, diff, footprint) and error/exit-code contracts are untested",
+      "why": "CLI binary tests omit ledger list|add|update, doctor exit 0/1, diff --out --json, footprint --json, non-glob coverage summary, non-regressed compare exit 0, and top-level error exit 1.",
+      "fix": "Add CLI contract tests executing CLI_BIN across ledger, doctor, diff, footprint, coverage compare (exit 0), and error paths.",
+      "coverage_evidence": "cli.mjs: 59.42% lines (186/313), 33.33% branches; scripts/certify: 71.43% lines (5-6).",
+      "expected_delta": "Covers ~95+ lines in cli.mjs (59.42% -> ~90%+) and scripts/certify:5-6 (71.43% -> 100%).",
+      "source": "audit",
+      "file_hashes": {
+        "scripts/tests/certify.test.mjs": "6f77d769a87b",
+        "skills/certify/scripts/certify": "c360e6fc8389",
+        "skills/certify/scripts/certify_cli/cli.mjs": "97b42c78eb4a"
+      },
+      "created_at": "2026-12-26T00:40:32.240Z",
+      "updated_at": "2026-12-26T00:48:00.771Z",
+      "notes": [
+        {
+          "at": "2026-12-26T00:48:00.771Z",
+          "text": "Covered and verified via certify coverage compare (0 regressions, +424 lines)"
+        }
+      ]
+    },
+    {
+      "id": "T5",
+      "status": "fixed",
+      "severity": "P2",
+      "category": "coverage",
+      "suite": "cli",
+      "action": "cover",
+      "files": [
+        "scripts/tests/certify.test.mjs",
+        "skills/certify/scripts/certify_cli/analysis/discover.mjs"
+      ],
+      "title": "Node/JS/TS command synthesis (detectNodeCommands) and secondary ecosystem manifest branches are untested",
+      "why": "detectNodeCommands precedence across package.json scripts/deps and secondary manifests (Gradle Kotlin/Java, Ruby RSpec/Rake, C#, Maven, CMake, PHP, Swift, empty repo) have 0% coverage.",
+      "fix": "Add table-driven discoverRepo cases covering package.json precedence, secondary manifests, and empty repo fallback.",
+      "coverage_evidence": "discover.mjs: 48.76% lines (118/242), 47.83% branches; uncovered 13-57, 74-85, 115-191, 225-228.",
+      "expected_delta": "Covers ~120 lines in discover.mjs (48.76% -> ~98%+).",
+      "source": "audit",
+      "file_hashes": {
+        "scripts/tests/certify.test.mjs": "6f77d769a87b",
+        "skills/certify/scripts/certify_cli/analysis/discover.mjs": "f09cb9476585"
+      },
+      "created_at": "2026-12-26T00:40:32.240Z",
+      "updated_at": "2026-12-26T00:48:00.848Z",
+      "notes": [
+        {
+          "at": "2026-12-26T00:48:00.848Z",
+          "text": "Covered and verified via certify coverage compare (0 regressions, +424 lines)"
+        }
+      ]
+    },
+    {
+      "id": "T6",
+      "status": "fixed",
+      "severity": "P2",
+      "category": "coverage",
+      "suite": "cli",
+      "action": "cover",
+      "files": [
+        "scripts/tests/certify.test.mjs",
+        "skills/certify/scripts/certify_cli/coverage/parsers.mjs"
+      ],
+      "title": "Istanbul coverage-summary.json parser, explicit format override, and unrecognized-format error are untested",
+      "why": "istanbul-summary parsing (generated by Vitest/Jest), explicit format hints, and unrecognized-format rejection never execute.",
+      "fix": "Add parser cases for coverage-summary.json, explicit format overrides, and plain-text unrecognized format error.",
+      "coverage_evidence": "parsers.mjs: 95.10% lines (330/347); uncovered 271-285, 333, 340.",
+      "expected_delta": "Covers all 17 uncovered lines in parsers.mjs (95.10% -> 100% lines).",
+      "source": "audit",
+      "file_hashes": {
+        "scripts/tests/certify.test.mjs": "6f77d769a87b",
+        "skills/certify/scripts/certify_cli/coverage/parsers.mjs": "2b47fcf27974"
+      },
+      "created_at": "2026-12-26T00:40:32.240Z",
+      "updated_at": "2026-12-26T00:48:00.925Z",
+      "notes": [
+        {
+          "at": "2026-12-26T00:48:00.925Z",
+          "text": "Covered and verified via certify coverage compare (0 regressions, +424 lines)"
+        }
+      ]
+    },
+    {
+      "id": "T7",
+      "status": "fixed",
+      "severity": "P2",
+      "category": "coverage",
+      "suite": "cli",
+      "action": "cover",
+      "files": [
+        "scripts/tests/certify.test.mjs",
+        "skills/certify/scripts/certify_cli/core/ledger.mjs"
+      ],
+      "title": "Non-stale open finding check, openSummary aggregation loop, and ledger filter/missing-ID paths are untested",
+      "why": "isFindingStale returning false, openSummary severity/stale counting loop, listFindings suite/category/all filters, and updateFinding unknown-ID null return never execute.",
+      "fix": "Assert stale===false and openSummary before mutating the file; test listFindings filters and updateFinding unknown ID.",
+      "coverage_evidence": "ledger.mjs: 97.22% lines (175/180), 53.85% branches; uncovered 60, 90-93.",
+      "expected_delta": "Covers ledger.mjs:60, 90-93 (97.22% -> 100% lines; branches 53.85% -> ~85%+).",
+      "source": "audit",
+      "file_hashes": {
+        "scripts/tests/certify.test.mjs": "6f77d769a87b",
+        "skills/certify/scripts/certify_cli/core/ledger.mjs": "d96bef0dd8c3"
+      },
+      "created_at": "2026-12-26T00:40:32.240Z",
+      "updated_at": "2026-12-26T00:48:01.001Z",
+      "notes": [
+        {
+          "at": "2026-12-26T00:48:01.001Z",
+          "text": "Covered and verified via certify coverage compare (0 regressions, +424 lines)"
+        }
+      ]
+    },
+    {
+      "id": "T8",
+      "status": "fixed",
+      "severity": "P2",
+      "category": "coverage",
+      "suite": "cli",
+      "action": "cover",
+      "files": [
+        "scripts/tests/certify.test.mjs",
+        "skills/certify/scripts/certify_cli/core/config.mjs"
+      ],
+      "title": "Multi-suite suiteFor() specificity tie-breaking and single-segment glob wildcards (*, ?) are untested",
+      "why": "cfg.suiteFor(), patternSpecificity(), and single-segment * and ? glob compilation have 0% coverage.",
+      "fix": "Add overlapping suiteFor specificity/length tie-breaker tests and * / ? globMatch boundary assertions.",
+      "coverage_evidence": "config.mjs: 88.48% lines (169/191); uncovered 76-77, 79, 97-104, 175-185.",
+      "expected_delta": "Covers all 22 uncovered lines in config.mjs (88.48% -> 100% lines).",
+      "source": "audit",
+      "file_hashes": {
+        "scripts/tests/certify.test.mjs": "6f77d769a87b",
+        "skills/certify/scripts/certify_cli/core/config.mjs": "1ebf90a325b2"
+      },
+      "created_at": "2026-12-26T00:40:32.240Z",
+      "updated_at": "2026-12-26T00:48:01.079Z",
+      "notes": [
+        {
+          "at": "2026-12-26T00:48:01.079Z",
+          "text": "Covered and verified via certify coverage compare (0 regressions, +424 lines)"
+        }
+      ]
+    },
+    {
+      "id": "T9",
+      "status": "fixed",
+      "severity": "P2",
+      "category": "assertions",
+      "suite": "cli",
+      "action": "strengthen",
+      "files": [
+        "scripts/tests/certify.test.mjs"
+      ],
+      "title": "Aggregate reliability_signals length check masks broken wall-clock detection, and ledger updates omit persisted state checks",
+      "why": "reliability_signals.length === 2 passes even if WALL_CLOCK_PATTERN is deleted because setTimeout is in the same file; duplicate severity upgrade and persisted notes are not asserted.",
+      "fix": "Assert exact per-file sleep_calls and wall_clock_calls counts, plus persisted severity upgrade, single-entry ledger length, and notes text.",
+      "coverage_evidence": "Mutation gap: WALL_CLOCK_PATTERN in footprint.mjs:69 has no failing assertion if deleted.",
+      "expected_delta": "Mutation-killing assertion upgrade (coverage-neutral).",
+      "source": "audit",
+      "file_hashes": {
+        "scripts/tests/certify.test.mjs": "66c4e119b221"
+      },
+      "created_at": "2026-12-26T00:40:32.240Z",
+      "updated_at": "2026-12-26T00:46:36.861Z",
+      "notes": [
+        {
+          "at": "2026-12-26T00:46:36.861Z",
+          "text": "Tightened per-file reliability_signals and persisted ledger assertions"
+        }
+      ]
+    },
+    {
+      "id": "T10",
+      "status": "fixed",
+      "severity": "P2",
+      "category": "signal",
+      "suite": "cli",
+      "action": "strengthen",
+      "files": [
+        "scripts/tests/certify.test.mjs"
+      ],
+      "title": "Overloaded grab-bag tests bundle unrelated subsystems and obscure failure localization",
+      "why": "Test 7 bundles 5 unrelated regression domains, Test 6 tacks pytest.ini onto a coverage parser test, and Test 5 chains 4 subsystems so early failures hide downstream breaks.",
+      "fix": "Split into focused per-contract test() blocks preserving all claims and coverage.",
+      "coverage_evidence": "scripts/tests/certify.test.mjs:226-388.",
+      "expected_delta": "Coverage-preserving failure localization improvement.",
+      "source": "audit",
+      "file_hashes": {
+        "scripts/tests/certify.test.mjs": "66c4e119b221"
+      },
+      "created_at": "2026-12-26T00:40:32.240Z",
+      "updated_at": "2026-12-26T00:46:36.938Z",
+      "notes": [
+        {
+          "at": "2026-12-26T00:46:36.938Z",
+          "text": "Split grab-bag tests into focused per-contract test blocks"
+        }
+      ]
+    }
+  ]
+}

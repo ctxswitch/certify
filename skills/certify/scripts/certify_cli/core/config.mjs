@@ -20,7 +20,7 @@ export const DEFAULT_IGNORE_PATHS = [
   "**/__pycache__/**",
   "**/vendor/**",
   "**/generated/**",
-  "**/coverage/**",
+  "coverage/**",
 ];
 
 export function writeJsonAtomic(filePath, data) {

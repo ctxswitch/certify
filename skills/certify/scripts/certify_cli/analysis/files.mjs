@@ -28,7 +28,6 @@ export const SKIP_DIRS = new Set([
   "dist",
   "build",
   "vendor",
-  "coverage",
 ]);
 
 const EXT_TO_LANG = new Map([

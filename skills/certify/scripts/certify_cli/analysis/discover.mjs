@@ -48,7 +48,10 @@ function detectNodeCommands(repoRoot) {
     covArtifact = "coverage/lcov.info";
     covFormat = "lcov";
   } else if (scripts.test && scripts.test.includes("node --test")) {
-    covCmd = `${scripts.test} --experimental-test-coverage --test-reporter=lcov --test-reporter-destination=coverage/lcov.info`;
+    covCmd = scripts.test.replace(
+      /node\s+--test/,
+      "node --test --experimental-test-coverage --test-reporter=lcov --test-reporter-destination=coverage/lcov.info",
+    );
     covArtifact = "coverage/lcov.info";
     covFormat = "lcov";
   }

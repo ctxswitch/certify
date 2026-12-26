@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "base_branch": "main",
+  "test_command": "npm test",
+  "coverage_command": "mkdir -p coverage && node --test --experimental-test-coverage --test-reporter=lcov --test-reporter-destination=coverage/lcov.info --test-reporter=spec --test-reporter-destination=stdout scripts/tests/certify.test.mjs",
+  "coverage_artifact": "coverage/lcov.info",
+  "coverage_format": "lcov",
+  "ignore_paths": [
+    ".git/**",
+    ".certify/**",
+    ".clarity/**",
+    ".agents/**",
+    ".gemini/**",
+    ".cache/**",
+    "**/node_modules/**",
+    "coverage/**",
+    "docs/**"
+  ],
+  "suites": [
+    {
+      "name": "cli",
+      "language": "javascript",
+      "source_paths": [
+        "skills/certify/scripts/certify_cli/**"
+      ],
+      "test_paths": [
+        "scripts/tests/**"
+      ],
+      "test_command": "npm test",
+      "coverage_command": "mkdir -p coverage && node --test --experimental-test-coverage --test-reporter=lcov --test-reporter-destination=coverage/lcov.info --test-reporter=spec --test-reporter-destination=stdout scripts/tests/certify.test.mjs",
+      "coverage_artifact": "coverage/lcov.info",
+      "coverage_format": "lcov"
+    }
+  ],
+  "waivers": []
+}
