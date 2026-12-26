@@ -145,7 +145,7 @@
             </div>
           </div>
           <p class="section-sub">
-            Running <code>/certify init</code> and capturing the first native Node.js LCOV report immediately caught two real CLI bugs before the audit even started: <code>discover.mjs</code> appended Node's coverage flags <em>after</em> the test file path (causing Node 25 to skip writing <code>coverage/lcov.info</code>), and the default <code>**/coverage/**</code> ignore glob hid Certify's own <code>certify_cli/coverage/</code> source directory from footprint scanning. Fixing both first gave us a clean, reproducible baseline across all 11 files.
+            Running <code>/certify init</code> and capturing the first native Node.js LCOV report surfaced two tooling issues in Certify's own CLI: <code>discover.mjs</code> placed Node's coverage flags <em>after</em> the test file path (so Node 25 skipped writing <code>coverage/lcov.info</code>), and the default <code>**/coverage/**</code> ignore glob hid <code>certify_cli/coverage/</code> from footprint scanning. Because <code>certify</code> never edits production code during a test pass, we fixed both CLI issues separately first, then locked a clean baseline across all 11 files.
           </p>
         </div>
 
@@ -171,11 +171,11 @@ Format: lcov | Files: 11 | Lines: 1856/2323 (79.90%)
           </div>
 
           <div class="ex-note-card">
-            <h3>What dogfooding setup caught immediately</h3>
+            <h3>Baseline prerequisites</h3>
             <ul class="ex-list">
-              <li><strong>Node flag ordering bug:</strong> <code>node --test &lt;file&gt; --experimental-test-coverage</code> silently dropped the LCOV artifact. Inserting coverage flags directly after <code>node --test</code> fixed discovery for every Node repo.</li>
-              <li><strong>Over-broad ignore pattern:</strong> <code>**/coverage/**</code> skipped source modules inside <code>certify_cli/coverage/</code>; narrowing the default ignore to root <code>coverage/**</code> restored full visibility.</li>
-              <li><strong>Immutable baseline snapshot:</strong> Copying <code>coverage/lcov.info</code> to <code>.cache/certify/self-run/</code> locked the reference artifact before editing a single test.</li>
+              <li><strong>Separate CLI fixes first:</strong> Certify never modifies production code mid-run—we fixed the Node flag-ordering bug in <code>discover.mjs</code> and narrowed <code>**/coverage/**</code> to root <code>coverage/**</code> outside the test pass before recording the baseline.</li>
+              <li><strong>Immutable LCOV snapshot:</strong> Copying <code>coverage/lcov.info</code> to <code>.cache/certify/self-run/</code> locked the reference artifact so every later comparison used the exact same source state and command.</li>
+              <li><strong>Green suite required:</strong> All 7 baseline tests passed before any audit or edit began.</li>
             </ul>
           </div>
         </div>
