@@ -881,13 +881,28 @@ test("classifies shared test scaffolding, detects test sprawl/mega-tests/repeate
       ].join("\n"),
     );
 
-    // Oversized Rust test file with a 130-line mega-test
+    // Pure 180-line inline #[cfg(test)] unit tests in src/ (no mock servers) must NOT trigger inline_integration_server
+    const pureUnitLines = Array.from({ length: 170 }, (_, i) => `  #[test] fn case_${i}() { assert_eq!(${i}, ${i}); }`).join("\n");
+    writeFile(
+      dir,
+      "crates/server/src/pure_math.rs",
+      `pub fn id(x: i32) -> i32 { x }\n#[cfg(test)]\nmod tests {\n${pureUnitLines}\n}\n`,
+    );
+
+    // Cohesive 550-line test file with distinct normal-sized tests must NOT be flagged purely on file size
+    const cleanFileBody = Array.from(
+      { length: 20 },
+      (_, i) =>
+        `#[test]\nfn scenario_${i}_verifies_distinct_contract() {\n${Array.from({ length: 26 }, (__, j) => `  let v_${j} = ${i + j};`).join("\n")}\n  assert_eq!(v_25, ${i + 25});\n}`,
+    ).join("\n\n");
+    writeFile(dir, "crates/cache/tests/clean_large.rs", `${cleanFileBody}\n`);
+
+    // Rust test file with a 130-line test and an inline mock server
     const megaRustBody = Array.from({ length: 125 }, (_, i) => `  let v${i} = ${i};`).join("\n");
-    const fillerLines = Array.from({ length: 390 }, (_, i) => `fn helper_${i}() -> usize { ${i} }`).join("\n");
     writeFile(
       dir,
       "crates/cache/tests/store_contract.rs",
-      `#[tokio::test]\nasync fn giant_cloud_mock_test() {\n  let _ = TcpListener::bind("127.0.0.1:0");\n${megaRustBody}\n}\n${fillerLines}\n`,
+      `#[tokio::test]\nasync fn giant_cloud_mock_test() {\n  let _ = TcpListener::bind("127.0.0.1:0");\n${megaRustBody}\n}\n`,
     );
 
     // Three UI test files repeating vi.mock("@/api/clients") + one with 4 mocks and mid-test unmount()
@@ -929,23 +944,26 @@ test("classifies shared test scaffolding, detects test sprawl/mega-tests/repeate
     const scoped = measureFootprint(cfg, { targets: ["ui/src/features/A.test.tsx"] });
     assert.equal(scoped.existing_scaffolding.length, 3);
 
-    // Sprawl signals catch oversized file, mega-tests, inline server bloat, heavy mocks, mid-test unmount
+    // Content-based signals: cohesive large file & pure inline unit tests are NOT flagged on LOC alone
     const byFile = new Map(fp.sprawl_signals.map((s) => [s.file, s]));
+    assert.equal(byFile.has("crates/cache/tests/clean_large.rs"), false);
+    assert.equal(byFile.get("crates/server/src/pure_math.rs")?.inline_integration_server, undefined);
+
     const storeSig = byFile.get("crates/cache/tests/store_contract.rs");
-    assert.equal(storeSig.oversized_test_file, true);
-    assert.equal(storeSig.mega_tests[0].name, "giant_cloud_mock_test");
+    assert.equal("oversized_test_file" in storeSig, false);
+    assert.equal(storeSig.long_tests[0].name, "giant_cloud_mock_test");
     assert.equal(storeSig.inline_mock_servers, 1);
 
     const driverSig = byFile.get("crates/server/src/driver.rs");
-    assert.equal(driverSig.inline_test_bloat, true);
+    assert.equal(driverSig.inline_integration_server, true);
     assert.equal(driverSig.inline_mock_servers, 2);
 
     const uiASig = byFile.get("ui/src/features/A.test.tsx");
     assert.equal(uiASig.module_mocks, 4);
     assert.equal(uiASig.mid_test_unmounts, 1);
 
-    assert.equal(byFile.get("pkg/big_test.go").mega_tests[0].name, "TestHuge");
-    assert.equal(byFile.get("tests/test_big.py").mega_tests[0].name, "test_huge");
+    assert.equal(byFile.get("pkg/big_test.go").long_tests[0].name, "TestHuge");
+    assert.equal(byFile.get("tests/test_big.py").long_tests[0].name, "test_huge");
     assert.deepEqual(byFile.get("crates/server/tests/server/dup_harness.rs").table_driven_candidates, [
       { prefix: "rejects", count: 4 },
     ]);

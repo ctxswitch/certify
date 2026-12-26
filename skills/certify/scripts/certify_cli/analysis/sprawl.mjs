@@ -2,9 +2,7 @@
  * Static test-sprawl, mega-test, inline-mock-server, and repeated-module-mock detection.
  */
 
-export const OVERSIZED_TEST_FILE_LOC = 500;
-export const MEGA_TEST_LINES = 120;
-export const INLINE_TEST_BLOAT_LOC = 150;
+export const LONG_TEST_LINES = 120;
 export const REPEATED_MOCK_MIN_FILES = 3;
 export const DUPLICATED_HARNESS_MIN_FILES = 2;
 export const TABLE_DRIVEN_MIN_SIMILAR = 4;
@@ -212,7 +210,7 @@ function findParenBlockEnd(lines, startIdx) {
   return lines.length - 1;
 }
 
-export function findMegaTests(text, language, threshold = MEGA_TEST_LINES) {
+export function findLongTests(text, language, threshold = LONG_TEST_LINES) {
   return collectTestSpans(text, language).filter((sp) => sp.lines >= threshold);
 }
 
@@ -222,22 +220,19 @@ export function analyzeTestSprawl({ relPath, language, kind, testText, testLoc }
   }
 
   const spans = collectTestSpans(testText, language);
-  const megaTests = spans.filter((sp) => sp.lines >= MEGA_TEST_LINES);
+  const longTests = spans.filter((sp) => sp.lines >= LONG_TEST_LINES);
   const tableCandidates = findTableDrivenCandidates(spans);
   const inlineMockServers = countPatternMatches(testText, INLINE_SERVER_PATTERNS);
   const moduleMockTargets = extractModuleMockTargets(testText);
   const harnessSymbols = extractHarnessSymbols(testText);
   const midTestUnmounts = countPatternMatches(testText, [MID_TEST_UNMOUNT_PATTERN]);
 
-  const oversizedFile = kind === "test_file" && testLoc >= OVERSIZED_TEST_FILE_LOC;
-  const inlineBloat =
-    kind === "inline_tests" && (testLoc >= INLINE_TEST_BLOAT_LOC || inlineMockServers > 0);
+  const inlineIntegrationServer = kind === "inline_tests" && inlineMockServers > 0;
   const heavyMocking = moduleMockTargets.length >= 4;
 
   const hasSignal =
-    oversizedFile ||
-    inlineBloat ||
-    megaTests.length > 0 ||
+    inlineIntegrationServer ||
+    longTests.length > 0 ||
     tableCandidates.length > 0 ||
     inlineMockServers > 0 ||
     heavyMocking ||
@@ -252,9 +247,8 @@ export function analyzeTestSprawl({ relPath, language, kind, testText, testLoc }
     kind,
     test_loc: testLoc,
   };
-  if (oversizedFile) signal.oversized_test_file = true;
-  if (inlineBloat) signal.inline_test_bloat = true;
-  if (megaTests.length > 0) signal.mega_tests = megaTests;
+  if (inlineIntegrationServer) signal.inline_integration_server = true;
+  if (longTests.length > 0) signal.long_tests = longTests;
   if (tableCandidates.length > 0) signal.table_driven_candidates = tableCandidates;
   if (inlineMockServers > 0) signal.inline_mock_servers = inlineMockServers;
   if (moduleMockTargets.length > 0) signal.module_mocks = moduleMockTargets.length;
