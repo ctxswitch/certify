@@ -237,7 +237,7 @@ function cmdLedger(cfg, positionals, flags) {
   }
   if (sub === "add") {
     const file = positionals[1] || (typeof flags.file === "string" ? flags.file : null);
-    if (!file) throw new Error("Usage: certify ledger add <findings.json> [--source audit|review] [--json]");
+    if (!file) throw new Error("Usage: certify ledger add <findings.json> [--source audit|diff] [--json]");
     const raw = JSON.parse(fs.readFileSync(file, "utf8"));
     const items = Array.isArray(raw) ? raw : raw.findings || [];
     const res = addFindings(cfg, items, { source: typeof flags.source === "string" ? flags.source : "audit" });

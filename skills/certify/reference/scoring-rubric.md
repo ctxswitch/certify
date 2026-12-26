@@ -1,6 +1,6 @@
 # Certify Scoring & Severity Rubric
 
-Use this rubric in `review` and `audit` so severities and `1–4` ratings stay calibrated and mechanically consistent across runs.
+Use this rubric in `audit` (whether auditing a branch/PR diff, suite, path, or full repo) so severities and `1–4` ratings stay calibrated and mechanically consistent across runs.
 
 Certify reports a **`1–4` rating (`4` = best)** alongside exact `P0`–`P3` counts—**no pass/fail verdict**. Let the user decide what to act on.
 
@@ -49,5 +49,5 @@ Never pick ratings by gut feel. Map each open finding in scope to its `1–4` va
 - **Per-category rating (`1–4`):** median of mapped values of open findings in that category (`4` if zero findings).
 - **Overall rating (`1–4`):** median of mapped values across all open findings in scope (`4` if zero findings).
 - **Even-count tie-breaker:** round `.5` medians down conservatively (`Math.floor((a + b) / 2)`).
-- **Uniform scope:** Both `audit` and `review` rate all 5 categories.
+- **Uniform scope:** `audit` rates all 5 categories whether scoped to a diff/PR, a suite, or the full repository.
 - **No verdicts:** Always display the `1–4` rating alongside exact severity counts (`P0`, `P1`, `P2`, `P3`) and let the user decide.

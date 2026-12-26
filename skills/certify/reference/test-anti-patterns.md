@@ -1,6 +1,6 @@
 # Certify Anti-Patterns & Diagnostic Tests
 
-Load this before evaluating tests (`review`, `audit`) and immediately before modifying tests (`prune`, `consolidate`, `tighten`, `isolate`, `harden`, `cover`).
+Load this before evaluating tests (`audit`) and immediately before modifying tests (`prune`, `consolidate`, `tighten`, `isolate`, `harden`, `cover`).
 
 ## The Five Diagnostic Tests
 

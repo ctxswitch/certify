@@ -1,46 +1,52 @@
 # Certify Audit
 
-Run a full, isolated **test-suite audit** across a repository, suite, or directory—combining deterministic footprint & coverage measurement with a claim-by-claim behavioral review across all 5 categories (`coverage`, `assertions`, `redundancy`, `signal`, `reliability`). Persists findings to `.certify/ledger.json` and outputs a phase-separated action plan. Do not edit tests or production code during the audit.
+Run an isolated **test-suite audit** across **any target**—a branch/PR diff (`audit diff` / `audit pr`), a test suite or directory (`audit <target>`), or the entire repository (`audit` / `audit --all`)—evaluating all 5 categories (`coverage`, `assertions`, `redundancy`, `signal`, `reliability`), persisting findings to `.certify/ledger.json`, and outputting a phase-separated action plan. Do not edit tests or production code during the audit.
 
-For branch-diff reviews, use [review.md](review.md).
+## Step 1: Resolve scope and gather deterministic baseline
 
-## Step 1: Capture baseline footprint, suite status, and coverage
+- **Whole repository (default / `--all`) or suite/path (`<target>`):** full empirical audit with footprint + canonical coverage baseline.
+- **Diff / PR (`diff` or `pr`):** fast diff-scoped audit of branch + uncommitted test changes and missing contract tests on newly changed critical production paths (no slow full-repo coverage run required unless explicitly requested).
 
-Run deterministic footprint and ledger inspection in the main session:
+Run simple, unchained commands in the main session:
 
 ```bash
+# Whole repo or explicit suite/path:
 <skill-dir>/scripts/certify footprint <target-or---all> --json
 <skill-dir>/scripts/certify ledger list --status open --json
+
+# Or diff / PR:
+<skill-dir>/scripts/certify footprint --diff --json
+<skill-dir>/scripts/certify ledger list --status open --json
+<skill-dir>/scripts/certify diff --out /tmp/certify-audit-diff.patch --json
 ```
 
-If `.certify/config.json` defines `coverage_command` (or a suite-specific coverage command):
-1. Run the canonical `coverage_command` once in the main session.
-2. Require the canonical suite to pass; if the suite is already red, note the failing tests clearly (you may still audit static test quality if the user wants, but flag that a valid coverage baseline cannot be established until green).
-3. Parse the coverage artifact and write a concise summary + uncovered clusters to `/tmp/certify-audit-coverage.json`:
+For full/scoped audits (not fast diff-only runs), if `.certify/config.json` defines `coverage_command` (or a suite-specific coverage command):
+1. Run the canonical `coverage_command` once in the main session and confirm the suite passes (if already red, report the failing tests clearly and note that a valid coverage baseline cannot be established until green).
+2. Parse the coverage artifact and write a concise summary + uncovered clusters to `/tmp/certify-audit-coverage.json`:
+   ```bash
+   <skill-dir>/scripts/certify coverage summary <coverage-artifact> --json
+   ```
+3. If no `coverage_command` is configured, proceed using code inspection and note `"Measured coverage: not configured (gap analysis from code inspection only)"` as a limitation.
+4. For large suites, initialize `.cache/certify/<session>/` per [run-format.md](run-format.md) and copy the raw baseline coverage artifact there so follow-up Act commands can reuse it cleanly.
 
-```bash
-<skill-dir>/scripts/certify coverage summary <coverage-artifact> --json
-```
-
-If no `coverage_command` is configured (or coverage tooling is unavailable), proceed using code inspection and explicitly record `"Measured coverage: not configured (gap analysis from code inspection only)"` as a limitation.
-
-For large suites, initialize `.cache/certify/<session>/` per [run-format.md](run-format.md) and copy the raw baseline coverage artifact there so follow-up Act commands can reuse it cleanly.
+Delete `/tmp/certify-audit-diff.patch` and `/tmp/certify-audit-coverage.json` after the audit finishes.
 
 ## Step 2: Run isolated fresh-context audit
 
 **Hard invariant:** Delegate code and test inspection to **one fresh read-only sub-agent** (`invoke_subagent`, TypeName `research`). Only fall back inline if no sub-agent tool is exposed, and prefix the report with `⚠️ DEGRADED: inline audit (no sub-agent tool exposed)`.
 
 Instruct the sub-agent to:
-1. **No-shell constraint:** Use **`read_file` ONLY—never run shell commands or test runners**. Pass the exact list of test files, inline-test files, production files (from `footprint`), static reliability hints (only as starting pointers, not exhaustive), and `/tmp/certify-audit-coverage.json` (if captured) directly in the prompt.
+1. **No-shell constraint:** Use **`read_file` ONLY—never run shell commands or test runners**. Pass the exact list of test files, inline-test files, production files (from `footprint`), static reliability hints (starting pointers only), `/tmp/certify-audit-diff.patch` (when auditing a diff/PR), and `/tmp/certify-audit-coverage.json` (when captured) directly in the prompt.
 2. Read `<skill-dir>/reference/test-anti-patterns.md`, `<skill-dir>/reference/scoring-rubric.md`, and `.certify/config.json` (if present) first.
-3. Review the suite as a **set of locally owned behavioral claims** (grouped by owned behavior, not just filename):
+3. **Diff Attribution Rule *(when scope is `diff` / `pr`)*:** Rate **only** test defects introduced or worsened by this diff (or critical locally owned production behavior added/modified in this diff that lacks contract test coverage). Do not penalize untouched pre-existing test debt.
+4. Review the scope as a **set of locally owned behavioral claims** (grouped by owned behavior, not just filename):
    - **`signal`:** exact duplicates, pedantic literal permutations on the same branch/outcome, trivial getters, zero-assertion smoke tests, dependency-only tests proving external library behavior (`prune`).
    - **`redundancy`:** overlapping valid cases across copy-pasted boilerplate and redundant heavy fixtures like separate DB spin-ups per tiny check (`consolidate`).
    - **`assertions`:** weak/vacuous assertions (`is_ok()` / `200` without verifying state or error semantics), tautological mocks, and implementation-coupled assertions checking private helpers, mock call counts, call order, or static source layout (`tighten`).
    - **`reliability`:** shared mutable state, leaked globals/env/files/DB rows, hardcoded ports, external network/host coupling, and test-order/parallel contention (`isolate`); async race conditions, unordered collection/SQL assertions, unseeded randomness, clock/timezone drift, and arbitrary timing waits (`harden`).
    - **`coverage`:** inspect uncovered line/branch clusters (from coverage report when available) alongside production code to identify critical locally owned functionality at risk—happy paths AND failure modes, auth denials, invalid state transitions, idempotency, error recovery, boundary translation—each naming a concrete scenario, observable assertion, stable interface, and expected coverage delta (`cover`). Flag untestable production code lacking a stable interface as a design blocker rather than suggesting internal mocks.
    - Check `fixed`, `still_open`, or `partially_fixed` for any overlapping open ledger findings.
-4. Return:
+5. Return:
    - **Executive Diagnosis**: blunt 2–3 sentence read of suite signal, assertion fidelity, reliability, and behavioral coverage.
    - **Claim Inventory Highlights**: concise breakdown of tests by classification (`keep`, `prune`, `consolidate`, `tighten`, `isolate`, `harden`, `unsettled`).
    - **Prior Findings Check** *(if any overlapped)*
