@@ -1969,12 +1969,12 @@ test("detects unreset shared state, unpaired env/timer mutations, per-test inter
     assert.equal(pageATest1.doubles_used.includes("save"), true);
     assert.equal(pageATest1.unpaired_env_mutations.length, 2);
 
-    // 5. Large test file (> 20 tests) splits cleanly across test-granularity audit_shards
-    const manyTests = Array.from({ length: 25 }, (_, i) => `it("case ${i}", () => { expect(${i}).toBe(${i}); });`).join("\n");
+    // 5. Large test file (> 45 tests) splits cleanly across test-granularity audit_shards
+    const manyTests = Array.from({ length: 50 }, (_, i) => `it("case ${i}", () => { expect(${i}).toBe(${i}); });`).join("\n");
     writeFile(dir, "ui/src/Many.test.tsx", `import { expect, it } from "vitest";\n${manyTests}\n`);
     const shardedFp = measureFootprint(loadConfig(dir), { targets: ["ui/src/Many.test.tsx"] });
     assert.equal(shardedFp.test_graph.audit_shards.length, 2);
-    assert.equal(shardedFp.test_graph.audit_shards[0].test_count, 20);
+    assert.equal(shardedFp.test_graph.audit_shards[0].test_count, 45);
     assert.equal(shardedFp.test_graph.audit_shards[1].test_count, 5);
 
     // 6. Parameterized it.each / test.each / it.for and multiline it() spans are indexed in test_graph.tests with has_loop=true

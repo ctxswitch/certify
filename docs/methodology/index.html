@@ -383,7 +383,7 @@
                 <td>Whether covered lines were meaningfully asserted (high coverage with vacuous assertions) or whether redundant tests duplicate the same claim.</td>
               </tr>
               <tr>
-                <td><strong>Isolated Auditor</strong><br />Test-budgeted two-pass shards (<code>&le; 20</code> tests &amp; <code>&le; 500</code> LOC/shard)</td>
+                <td><strong>Isolated Auditor</strong><br />Test-budgeted two-pass chunks (<code>&le; 45</code> tests &amp; <code>&le; 4,000</code> LOC; serial / max 2–3 concurrent)</td>
                 <td><strong>Pass 1 (No Scanning — Per-Claim Mutation Gate):</strong> inspects shard-localized runtime <code>coverage_gaps</code> (overlaid directly onto <code>Prod</code> nodes via <code>--coverage</code>) and reads every assigned <code>Test</code> node start-to-end plus exercised production code, emitting explicit <code>mutation_checks</code> (<code>prod_file:line &rarr; failing_assertion_line</code>) + <code>hygiene</code> in <code>test_audit_manifest</code>. <strong>Pass 2 (Graph Signals):</strong> accounts for 100% of assigned <code>signal_keys</code> and returns hash-pinned <code>dismissed_signals</code>.</td>
                 <td>Holding whole-repo cross-file relationships or per-line coverage diffs in memory without the coverage-overlaid graph as ground truth.</td>
               </tr>

@@ -1486,10 +1486,10 @@ export function projectTestGraph(graph, scopedFiles, opts = {}) {
     },
   };
 
-  // Primary test-granularity list + file-level reference index + test-budgeted audit shards (<= 20 tests & <= 500 test LOC)
+  // Primary test-granularity list + file-level reference index + test-budgeted audit chunks (<= 45 tests & <= 4000 test LOC)
   const sortedTests = allTestNodes.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
   const sortedTestFiles = testFileReports.sort((a, b) => a.file.localeCompare(b.file));
-  const rawShards = buildAuditShards(sortedTests, sortedTestFiles, filteredLeads, { maxTests: 20, maxLoc: 500 });
+  const rawShards = buildAuditShards(sortedTests, sortedTestFiles, filteredLeads, { maxTests: 45, maxLoc: 4000 });
   const auditShards = coverageOverlay ? attachShardCoverage(rawShards, sortedTestFiles, coverageOverlay) : rawShards;
 
   return {
@@ -1514,7 +1514,7 @@ export function projectTestGraph(graph, scopedFiles, opts = {}) {
   };
 }
 
-function buildAuditShards(sortedTests, sortedTestFiles, leads, { maxTests = 20, maxLoc = 500 } = {}) {
+function buildAuditShards(sortedTests, sortedTestFiles, leads, { maxTests = 45, maxLoc = 4000 } = {}) {
   if (sortedTests.length === 0 && sortedTestFiles.length === 0) return [];
 
   // Group tests by file while preserving directory -> file -> line order; include 0-test wrapper files too
