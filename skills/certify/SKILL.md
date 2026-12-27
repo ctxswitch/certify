@@ -1,6 +1,6 @@
 ---
 name: certify
-version: 0.1.16
+version: 0.1.17
 description: >-
   Stateful test-suite auditing, coverage-gated pruning, and behavioral proof
   for AI coding agents. Use when the user asks for a test audit, PR or diff
@@ -53,5 +53,5 @@ Run `<skill-dir>/scripts/certify context` once per session from the project root
 3. **Never mix reduction with new coverage:** Do not add tests for uncovered paths during `prune` or `consolidate`. Complete reduction against the original baseline first; run `cover` from a fresh post-cleanup baseline.
 4. **Never edit production code:** `certify` edits tests, test helpers, and test fixtures only (verify `prod_files_changed` is empty via `certify diff --json`). Production bugs or untestable designs are logged as findings, never refactored mid-run.
 5. **Apply paired-pole guardrails:** Follow the two-sided balance rules in [reference/test-anti-patterns.md](reference/test-anti-patterns.md) (reuse `existing_scaffolding`, favor table-driven variants, keep each test focused on one coherent contract, avoid building elaborate fake third-party services, and never split cohesive files purely on line count).
-6. **Deliver before bookkeeping:** `audit` always presents the full report + `1–4` rating + ordered **Recommended Actions** first, persists findings to `.certify/ledger.json`, and closes with targeted triage questions last.
+6. **Deliver before bookkeeping:** `audit` always presents the full report + `1–4` rating + ordered **Recommended Actions** + concrete **Execution Plan** (batched with verification gates and rating progression) first, persists findings to `.certify/ledger.json`, and closes with inline targeted triage questions last.
 7. **Never stall or prompt-loop:** `<skill-dir>/scripts/certify` is 100% local/offline Node stdlib. In `audit`, run deterministic commands and coverage capture in the main session first, inline the full scope's compact graph leads, coverage gaps, rubric/anti-pattern rules, and `.certify/config.json` waivers directly in the single sub-agent prompt—never ask the sub-agent to `read_file` gitignored `.cache/certify/`, `/tmp/`, or hidden dot-dir files (which trigger read-approval prompts). Keep `.cache/certify/` strictly for parent-owned CLI artifacts (such as `baseline-coverage.<ext>` passed to `certify coverage compare`), and instruct the sub-agent to use read-only file/search tools on repository source and test files **only—never shell commands**.

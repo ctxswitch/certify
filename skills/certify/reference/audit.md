@@ -65,8 +65,11 @@ Validate findings against `.certify/config.json` waivers and [scoring-rubric.md]
    - **Phase 2 — Close Critical Gaps (fresh baseline):** `cover` for confirmed critical uncovered functionality (never mixed into Phase 1).
    - **Design Blockers (Production):** list any untestable production designs separately (outside `certify`'s edit scope).
    - Skip commands with zero findings. End with `/certify audit <scope>` as the single re-verification step if changes were recommended.
-6. **What Holds Cleanly** + **Ledger line** (`Open ledger: X P0, Y P1, Z P2, W P3`).
+6. **Execution Plan** *(required whenever there is ≥ 1 actionable finding)*: immediately follow **Recommended Actions** with a concrete batch-by-batch execution plan (keeping Phase 1 reduction strictly separated from Phase 2 coverage additions):
+   - Group findings into dependency-ordered **Batches / PR slices** (noting which batches are sequential vs. parallelizable and whether they fit in one PR or stacked PRs).
+   - For each batch, list: **IDs**, **exact `/certify <cmd>` invocation**, **verification gate** (canonical test runner + `certify coverage compare` for Phase 1 / predicted coverage gain for Phase 2 + ledger close), and **expected rating progression** (e.g., `1/4 → 2/4 → 4/4`).
+7. **What Holds Cleanly** + **Ledger line** (`Open ledger: X P0, Y P1, Z P2, W P3`).
 
-## Step 4: Ask targeted triage questions (always last)
+## Step 4: Ask targeted triage questions (always last, always visible inline)
 
-Skip only when there are 0 actionable findings or on a non-interactive run. Ask **2–3 concrete questions** (priority/phase selection, execution mode, waivers/off-limits files).
+Skip only when there are 0 actionable findings or on a non-interactive run. Always render **2–3 concrete triage questions** inline at the end of the response (priority/batch selection, execution mode—run full plan batch-by-batch, run Batch 1 and pause, or keep plan to run manually—and waivers/off-limits files).
