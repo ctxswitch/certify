@@ -8,11 +8,13 @@
 
 import path from "node:path";
 import { GRAPH_SCHEMA, isAnnotationFresh } from "../core/graph_store.mjs";
-import { attachShardCoverage, buildProdCoverageOverlay } from "./coverage_overlay.mjs";
+import { buildProdCoverageOverlay } from "./coverage_overlay.mjs";
+import { clusterSimilarItems } from "./similarity.mjs";
 
 const FRAMEWORK_HELPER_SKIP = new Set([
   "init", "TestMain", "main", "setUp", "tearDown", "beforeEach", "afterEach",
-  "beforeAll", "afterAll", "constructor", "setup",
+  "beforeAll", "afterAll", "constructor", "setUpClass", "tearDownClass",
+  "setUpBeforeClass", "tearDownAfterClass",
 ]);
 
 export function packageRootForFile(relPath, pkgRoots = []) {
@@ -639,6 +641,25 @@ export function projectTestGraph(graph, scopedFiles, opts = {}) {
   const testedProdFilesRepo = new Set();
   const sharedFixtureFanIn = new Map();
   const siblingFixturesCalled = new Set();
+  const prodExercisedByTests = new Map(); // prodFile -> Map<testFile, { kind, symbols: Set<string> }>
+  const repoFixturesForSimilarity = new Map(); // lang -> Array<item>
+  const repoTestsForSimilarity = new Map(); // lang -> Array<item>
+  const sketchByTestId = new Map();
+
+  const recordProdExercise = (prodFile, prodSym, testFile, testKind) => {
+    if (!prodFile || !testFile) return;
+    let byTest = prodExercisedByTests.get(prodFile);
+    if (!byTest) {
+      byTest = new Map();
+      prodExercisedByTests.set(prodFile, byTest);
+    }
+    let entry = byTest.get(testFile);
+    if (!entry) {
+      entry = { kind: testKind, symbols: new Set() };
+      byTest.set(testFile, entry);
+    }
+    if (prodSym) entry.symbols.add(prodSym);
+  };
 
   const repoAccum = newStratumAccum();
   const byLangAccum = new Map();
@@ -670,6 +691,40 @@ export function projectTestGraph(graph, scopedFiles, opts = {}) {
     if (node.setup_resources) edgeCounts.touches_resource += node.setup_resources.total;
     for (const tc of node.test_cases || []) {
       if (tc.resources) edgeCounts.touches_resource += tc.resources.total;
+    }
+
+    if (!node.generated && (node.kind === "test_file" || node.kind === "inline_tests" || node.kind === "test_helper")) {
+      const fixBucket = repoFixturesForSimilarity.get(node.language) || [];
+      for (const f of node.fixtures || []) {
+        if (f.kind !== "fn" || f.is_method || FRAMEWORK_HELPER_SKIP.has(f.name)) continue;
+        if (f.loc >= 5 && (f.token_count || 0) >= 16 && Array.isArray(f.shingles) && f.shingles.length >= 4) {
+          fixBucket.push({
+            file: rel,
+            name: f.name,
+            item_kind: node.kind === "test_helper" ? "shared_fixture" : "local_fixture",
+            interface_name: null,
+            line: f.line,
+            loc: f.loc,
+            token_count: f.token_count,
+            shingles: f.shingles,
+          });
+        }
+      }
+      for (const im of node.interface_doubles || []) {
+        if (im.loc >= 8 && (im.token_count || 0) >= 16 && Array.isArray(im.shingles) && im.shingles.length >= 4) {
+          fixBucket.push({
+            file: rel,
+            name: im.type,
+            item_kind: "interface_double",
+            interface_name: im.interface,
+            line: im.line,
+            loc: im.loc,
+            token_count: im.token_count,
+            shingles: im.shingles,
+          });
+        }
+      }
+      if (fixBucket.length > 0) repoFixturesForSimilarity.set(node.language, fixBucket);
     }
 
     if (node.kind !== "test_file" && node.kind !== "inline_tests") continue;
@@ -779,6 +834,7 @@ export function projectTestGraph(graph, scopedFiles, opts = {}) {
           if (prodTarget) {
             calledProdKeysRepo.add(`${prodTarget.file}::${prodTarget.name}`);
             testedProdFilesRepo.add(prodTarget.file);
+            recordProdExercise(prodTarget.file, prodTarget.name, rel, node.kind);
             prodCalls.add(prodTarget.name);
             if (prodTarget.module) {
               prodModules.add(prodTarget.module);
@@ -799,6 +855,7 @@ export function projectTestGraph(graph, scopedFiles, opts = {}) {
         if (!sym || prodCalls.has(sym.name)) continue;
         calledProdKeysRepo.add(`${sym.file}::${sym.name}`);
         testedProdFilesRepo.add(sym.file);
+        recordProdExercise(sym.file, sym.name, rel, node.kind);
         prodCalls.add(sym.name);
         if (sym.module) {
           prodModules.add(sym.module);
@@ -843,10 +900,28 @@ export function projectTestGraph(graph, scopedFiles, opts = {}) {
         }
       }
 
+      let testId = `${rel}::${tc.name}`;
+      if (seenTestIds.has(testId)) testId = `${rel}::${tc.name}@L${tc.line}`;
+      seenTestIds.add(testId);
+
+      if (!node.generated && !tc.has_loop && tc.loc >= 5 && (tc.token_count || 0) >= 20 && Array.isArray(tc.shingles) && tc.shingles.length >= 5) {
+        const testBucket = repoTestsForSimilarity.get(node.language) || [];
+        testBucket.push({
+          id: testId,
+          file: rel,
+          name: tc.name,
+          line: tc.line,
+          loc: tc.loc,
+          token_count: tc.token_count,
+          shingles: tc.shingles,
+        });
+        repoTestsForSimilarity.set(node.language, testBucket);
+      }
+
       if (scopedSet.has(rel)) {
-        let testId = `${rel}::${tc.name}`;
-        if (seenTestIds.has(testId)) testId = `${rel}::${tc.name}@L${tc.line}`;
-        seenTestIds.add(testId);
+        if (tc.token_count && Array.isArray(tc.shingles) && tc.shingles.length > 0) {
+          sketchByTestId.set(testId, { token_count: tc.token_count, shingles: tc.shingles });
+        }
 
         const doublesUsed = new Set();
         for (const tok of [...(tc.calls || []), ...(tc.refs || [])]) {
@@ -1282,9 +1357,9 @@ export function projectTestGraph(graph, scopedFiles, opts = {}) {
             p90: base.test_loc.p90,
           });
         }
-        if (tc.exercises.calls.length >= 1 && tc.exercises.calls.length <= 2) {
+        if (tc.exercises.calls.length >= 1 && tc.exercises.calls.length <= 4) {
           const targetSig = tc.exercises.calls.join("+");
-          if (tc.loc <= 25) {
+          if (tc.loc <= 35) {
             const stem = leadingStem(tc.name);
             if (stem) {
               const key = `${targetSig}::${stem}`;
@@ -1293,7 +1368,7 @@ export function projectTestGraph(graph, scopedFiles, opts = {}) {
               smallByTargetAndStem.set(key, list);
             }
           }
-          if (tc.loc <= 8 && tc.verifications.total === 1) {
+          if (tc.loc <= 15 && tc.verifications.total <= 2) {
             const list = tinyByTarget.get(targetSig) || [];
             list.push({ id: tc.id, name: tc.name });
             tinyByTarget.set(targetSig, list);
@@ -1302,32 +1377,77 @@ export function projectTestGraph(graph, scopedFiles, opts = {}) {
       }
     }
 
+    // 1. Structural body-similarity clustering within file (catches BDD/multi-call/multi-line repetitive tests)
+    const claimedByStructuralTable = new Set();
+    const structPool = rec.tests
+      .filter((tc) => !tc.has_loop && tc.loc <= 60 && sketchByTestId.has(tc.id))
+      .map((tc) => ({
+        ...tc,
+        ...sketchByTestId.get(tc.id),
+      }));
+    const structClusters = clusterSimilarItems(structPool, {
+      minSimilarity: 0.55,
+      minTokens: 12,
+      maxLengthRatio: 2.2,
+      minSharedShingles: 3,
+      maxPostingLen: 80,
+    });
+    for (const cl of structClusters) {
+      if (cl.members.length < 3) continue;
+      const members = [...cl.members].sort((a, b) => a.line - b.line);
+      for (const m of members) claimedByStructuralTable.add(m.id);
+      const callFreq = new Map();
+      for (const m of members) {
+        for (const c of m.exercises.calls) callFreq.set(c, (callFreq.get(c) || 0) + 1);
+      }
+      const sharedCalls = [...callFreq.entries()]
+        .filter(([, cnt]) => cnt >= 2)
+        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+        .map(([c]) => c);
+      tableDrivenCandidates.push({
+        signal_key: `table_cand:${rec.file}:struct:${members[0].line}`,
+        file: rec.file,
+        reason: "similar_structure",
+        similarity: cl.similarity,
+        prod_calls: sharedCalls.slice(0, 6),
+        stem: null,
+        count: members.length,
+        test_ids: members.map((x) => x.id),
+        tests: members.map((x) => x.name),
+      });
+    }
+
+    // 2. Complement: short tests sharing exact exercised targets (catches 1-5 LOC tests below shingle threshold)
     const seenTableTargets = new Set();
     for (const [key, items] of smallByTargetAndStem.entries()) {
-      if (items.length >= 3) {
+      const unclaimed = items.filter((x) => !claimedByStructuralTable.has(x.id));
+      if (unclaimed.length >= 3) {
         const [targetSig, stem] = key.split("::");
         seenTableTargets.add(targetSig);
         tableDrivenCandidates.push({
           signal_key: `table_cand:${rec.file}:${targetSig}`,
           file: rec.file,
+          reason: "shared_target_and_stem",
           prod_calls: targetSig.split("+"),
           stem,
-          count: items.length,
-          test_ids: items.slice(0, 8).map((x) => x.id),
-          tests: items.slice(0, 8).map((x) => x.name),
+          count: unclaimed.length,
+          test_ids: unclaimed.map((x) => x.id),
+          tests: unclaimed.map((x) => x.name),
         });
       }
     }
     for (const [targetSig, items] of tinyByTarget.entries()) {
-      if (items.length >= 4 && !seenTableTargets.has(targetSig)) {
+      const unclaimed = items.filter((x) => !claimedByStructuralTable.has(x.id));
+      if (unclaimed.length >= 4 && !seenTableTargets.has(targetSig)) {
         tableDrivenCandidates.push({
           signal_key: `table_cand:${rec.file}:${targetSig}`,
           file: rec.file,
+          reason: "shared_target",
           prod_calls: targetSig.split("+"),
           stem: null,
-          count: items.length,
-          test_ids: items.slice(0, 8).map((x) => x.id),
-          tests: items.slice(0, 8).map((x) => x.name),
+          count: unclaimed.length,
+          test_ids: unclaimed.map((x) => x.id),
+          tests: unclaimed.map((x) => x.name),
         });
       }
     }
@@ -1398,6 +1518,121 @@ export function projectTestGraph(graph, scopedFiles, opts = {}) {
   }
   redeclaredFixtures.sort((a, b) => Number(b.in_shared_fixtures) - Number(a.in_shared_fixtures) || b.count - a.count || a.symbol.localeCompare(b.symbol));
 
+  // Repo-wide structurally similar fixtures/helpers/harnesses touching scope (catches differently-named duplicates)
+  const similarFixtures = [];
+  for (const [lang, items] of repoFixturesForSimilarity.entries()) {
+    const clusters = clusterSimilarItems(items, {
+      minSimilarity: 0.55,
+      minTokens: 16,
+      maxLengthRatio: 2.5,
+      minSharedShingles: 4,
+      canPair: (a, b) => a.file !== b.file || (a.loc >= 10 && b.loc >= 10),
+    });
+    for (const cl of clusters) {
+      if (!cl.members.some((m) => scopedSet.has(m.file))) continue;
+      const members = [...cl.members].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
+      const distinctNames = new Set(members.map((m) => m.name));
+      const allNonDouble = members.every((m) => m.item_kind !== "interface_double");
+      // Skip clusters already fully represented by exact-name redeclared_fixtures or duplicate_interface_doubles
+      if (allNonDouble && distinctNames.size === 1) continue;
+      const ifaces = new Set(members.map((m) => m.interface_name).filter(Boolean));
+      if (members.every((m) => m.item_kind === "interface_double") && ifaces.size === 1) continue;
+      const distinctFiles = [...new Set(members.map((m) => m.file))].sort();
+      similarFixtures.push({
+        signal_key: `similar_fixture:${lang}:${members[0].file}:${members[0].name}`,
+        language: lang,
+        similarity: cl.similarity,
+        count: members.length,
+        files: distinctFiles,
+        members: members.map((m) => ({
+          file: m.file,
+          name: m.name,
+          kind: m.item_kind,
+          line: m.line,
+          loc: m.loc,
+        })),
+      });
+    }
+  }
+  similarFixtures.sort((a, b) => b.count - a.count || b.similarity - a.similarity || a.signal_key.localeCompare(b.signal_key));
+
+  // Repo-wide cross-file near-duplicate tests touching scope
+  const nearDuplicateTests = [];
+  for (const [lang, items] of repoTestsForSimilarity.entries()) {
+    const clusters = clusterSimilarItems(items, {
+      minSimilarity: 0.7,
+      minTokens: 20,
+      maxLengthRatio: 2.0,
+      minSharedShingles: 5,
+      canPair: (a, b) => a.file !== b.file,
+    });
+    for (const cl of clusters) {
+      if (!cl.members.some((m) => scopedSet.has(m.file))) continue;
+      const members = [...cl.members].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
+      const distinctFiles = [...new Set(members.map((m) => m.file))].sort();
+      if (distinctFiles.length < 2) continue;
+      nearDuplicateTests.push({
+        signal_key: `dup_test:${lang}:${members[0].file}:${members[0].name}`,
+        language: lang,
+        similarity: cl.similarity,
+        count: members.length,
+        files: distinctFiles,
+        tests: members.map((m) => ({
+          test_id: m.id,
+          file: m.file,
+          name: m.name,
+          line: m.line,
+          loc: m.loc,
+        })),
+      });
+    }
+  }
+  nearDuplicateTests.sort((a, b) => b.count - a.count || b.similarity - a.similarity || a.signal_key.localeCompare(b.signal_key));
+
+  // Repo-wide cross-file EXERCISES behavioral overlap (unit + integration or multi-suite symbol overlap)
+  const overlappingProdTargets = [];
+  for (const [prodFile, byTestFile] of prodExercisedByTests.entries()) {
+    if (byTestFile.size < 2) continue;
+    const testEntries = [...byTestFile.entries()].sort(([a], [b]) => a.localeCompare(b));
+    const touchesScope = scopedSet.has(prodFile) || testEntries.some(([tf]) => scopedSet.has(tf));
+    if (!touchesScope) continue;
+    const hasInline = testEntries.some(([, info]) => info.kind === "inline_tests");
+    const hasExternal = testEntries.some(([, info]) => info.kind === "test_file");
+    const hasUnitAndIntegration = hasInline && hasExternal;
+
+    const symFreq = new Map();
+    for (const [, info] of testEntries) {
+      for (const s of info.symbols) symFreq.set(s, (symFreq.get(s) || 0) + 1);
+    }
+    const sharedSymbols = [...symFreq.entries()]
+      .filter(([, cnt]) => cnt >= 2)
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([s]) => s);
+
+    if (hasUnitAndIntegration || (sharedSymbols.length >= 2 && byTestFile.size <= 8)) {
+      overlappingProdTargets.push({
+        signal_key: `prod_overlap:${prodFile}`,
+        file: prodFile,
+        overlap_kind: hasUnitAndIntegration ? "unit_and_integration" : "multi_suite",
+        test_file_count: byTestFile.size,
+        files: [...new Set([prodFile, ...testEntries.map(([tf]) => tf)])].sort(),
+        test_files: testEntries.map(([tf, info]) => ({
+          file: tf,
+          kind: info.kind,
+          symbols: [...info.symbols].sort(),
+        })),
+        shared_symbols: sharedSymbols,
+      });
+    }
+  }
+  overlappingProdTargets.sort(
+    (a, b) =>
+      Number(b.overlap_kind === "unit_and_integration") - Number(a.overlap_kind === "unit_and_integration") ||
+      b.shared_symbols.length - a.shared_symbols.length ||
+      b.test_file_count - a.test_file_count ||
+      a.file.localeCompare(b.file),
+  );
+
   // Transitive 2-hop CALLS_PROD reachability
   const { reached: reachedProdKeys, callsProdEdges } = propagateProdCalls(calledProdKeysRepo, files, prodByName, pkgRoots);
   edgeCounts.calls_prod = callsProdEdges;
@@ -1463,14 +1698,17 @@ export function projectTestGraph(graph, scopedFiles, opts = {}) {
       resource_exposures: filterAnnotated(resourceExposures.sort((a, b) => b.total - a.total || a.file.localeCompare(b.file) || a.line - b.line)),
     },
     fixtures_and_scope: {
-      logic_fixture_outliers: filterAnnotated(logicFixtureOutliers.sort((a, b) => b.loc - a.loc)).slice(0, 30),
-      unused_local_fixtures: filterAnnotated(unusedLocalFixtures.sort((a, b) => b.loc - a.loc)).slice(0, 30),
-      redeclared_fixtures: filterAnnotated(redeclaredFixtures).slice(0, 30),
-      scope_outliers: filterAnnotated(scopeOutliers.sort((a, b) => b.prod_modules_count - a.prod_modules_count)).slice(0, 30),
-      size_outliers: filterAnnotated(sizeOutliers.sort((a, b) => b.loc - a.loc)).slice(0, 30),
-      conditional_test_logic: filterAnnotated(conditionalTestLogic.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line)).slice(0, 40),
-      chained_test_scenarios: filterAnnotated(chainedTestScenarios.sort((a, b) => b.unmount_count - a.unmount_count || a.file.localeCompare(b.file) || a.line - b.line)).slice(0, 40),
-      table_driven_candidates: filterAnnotated(tableDrivenCandidates.sort((a, b) => b.count - a.count)).slice(0, 25),
+      logic_fixture_outliers: filterAnnotated(logicFixtureOutliers.sort((a, b) => b.loc - a.loc)),
+      unused_local_fixtures: filterAnnotated(unusedLocalFixtures.sort((a, b) => b.loc - a.loc)),
+      redeclared_fixtures: filterAnnotated(redeclaredFixtures),
+      similar_fixtures: filterAnnotated(similarFixtures),
+      near_duplicate_tests: filterAnnotated(nearDuplicateTests),
+      overlapping_prod_targets: filterAnnotated(overlappingProdTargets),
+      scope_outliers: filterAnnotated(scopeOutliers.sort((a, b) => b.prod_modules_count - a.prod_modules_count)),
+      size_outliers: filterAnnotated(sizeOutliers.sort((a, b) => b.loc - a.loc)),
+      conditional_test_logic: filterAnnotated(conditionalTestLogic.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line)),
+      chained_test_scenarios: filterAnnotated(chainedTestScenarios.sort((a, b) => b.unmount_count - a.unmount_count || a.file.localeCompare(b.file) || a.line - b.line)),
+      table_driven_candidates: filterAnnotated(tableDrivenCandidates.sort((a, b) => b.count - a.count)),
       shared_fixture_fan_in: sharedFixtureFanInList,
     },
     reachability: {
@@ -1486,11 +1724,9 @@ export function projectTestGraph(graph, scopedFiles, opts = {}) {
     },
   };
 
-  // Primary test-granularity list + file-level reference index + test-budgeted audit chunks (<= 45 tests & <= 4000 test LOC)
+  // Primary test-granularity list + file-level reference index (whole-scope, unsharded)
   const sortedTests = allTestNodes.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
   const sortedTestFiles = testFileReports.sort((a, b) => a.file.localeCompare(b.file));
-  const rawShards = buildAuditShards(sortedTests, sortedTestFiles, filteredLeads, { maxTests: 45, maxLoc: 4000 });
-  const auditShards = coverageOverlay ? attachShardCoverage(rawShards, sortedTestFiles, coverageOverlay) : rawShards;
 
   return {
     schema: GRAPH_SCHEMA,
@@ -1501,7 +1737,6 @@ export function projectTestGraph(graph, scopedFiles, opts = {}) {
       fixtures: totalFixtures,
       test_doubles: totalTestDoubles,
       annotated_benign: annotatedBenign.length,
-      shards: auditShards.length,
       edges: { ...edgeCounts, total: totalEdges },
     },
     ...(coverageOverlay ? { coverage_overlay: coverageOverlay.summary } : {}),
@@ -1509,105 +1744,6 @@ export function projectTestGraph(graph, scopedFiles, opts = {}) {
     tests: sortedTests,
     test_files: sortedTestFiles,
     leads: filteredLeads,
-    audit_shards: auditShards,
     annotated_benign: annotatedBenign,
   };
-}
-
-function buildAuditShards(sortedTests, sortedTestFiles, leads, { maxTests = 45, maxLoc = 4000 } = {}) {
-  if (sortedTests.length === 0 && sortedTestFiles.length === 0) return [];
-
-  // Group tests by file while preserving directory -> file -> line order; include 0-test wrapper files too
-  const testsByFile = new Map();
-  for (const t of sortedTests) {
-    const list = testsByFile.get(t.file) || [];
-    list.push(t);
-    testsByFile.set(t.file, list);
-  }
-
-  const rawShards = [];
-  let curTests = [];
-  let curFiles = new Set();
-  let curLoc = 0;
-
-  const flush = () => {
-    if (curTests.length === 0 && curFiles.size === 0) return;
-    rawShards.push({
-      files: [...curFiles].sort(),
-      tests: curTests.map((t) => ({ id: t.id, file: t.file, name: t.name, line: t.line, end_line: t.end_line, loc: t.loc })),
-      test_count: curTests.length,
-      test_loc: curLoc,
-    });
-    curTests = [];
-    curFiles = new Set();
-    curLoc = 0;
-  };
-
-  for (const tf of sortedTestFiles) {
-    const fileTests = testsByFile.get(tf.file) || [];
-    if (fileTests.length === 0) {
-      if (curTests.length >= maxTests || curLoc + tf.test_loc > maxLoc) flush();
-      curFiles.add(tf.file);
-      curLoc += tf.test_loc;
-      continue;
-    }
-
-    const fileTestsLoc = fileTests.reduce((s, t) => s + t.loc, 0);
-    // If whole file fits cleanly in a fresh shard, avoid splitting it mid-file across a boundary
-    if (
-      curTests.length > 0 &&
-      fileTests.length <= maxTests &&
-      fileTestsLoc <= maxLoc &&
-      (curTests.length + fileTests.length > maxTests || curLoc + fileTestsLoc > maxLoc)
-    ) {
-      flush();
-    }
-
-    // Pack individual tests (automatically splitting huge files into contiguous test-case ranges)
-    for (const t of fileTests) {
-      if (curTests.length > 0 && (curTests.length >= maxTests || curLoc + t.loc > maxLoc)) {
-        flush();
-      }
-      curTests.push(t);
-      curFiles.add(tf.file);
-      curLoc += t.loc;
-    }
-  }
-  flush();
-
-  // Collect all active signal_keys with test_id (exact test match) or files (suite/cross-file match)
-  const allSignals = [];
-  for (const group of Object.values(leads)) {
-    for (const list of Object.values(group)) {
-      if (!Array.isArray(list)) continue;
-      for (const item of list) {
-        if (!item?.signal_key) continue;
-        if (item.test_id) {
-          allSignals.push({ key: item.signal_key, testId: item.test_id, files: null });
-          continue;
-        }
-        const files = new Set();
-        if (item.file) files.add(item.file);
-        if (Array.isArray(item.files)) for (const f of item.files) files.add(f);
-        if (Array.isArray(item.implementations)) for (const im of item.implementations) if (im.file) files.add(im.file);
-        allSignals.push({ key: item.signal_key, testId: null, files });
-      }
-    }
-  }
-
-  return rawShards.map((sh, idx) => {
-    const fileSet = new Set(sh.files);
-    const testIdSet = new Set(sh.tests.map((t) => t.id));
-    const signalKeys = allSignals
-      .filter((s) => (s.testId ? testIdSet.has(s.testId) : s.files && [...s.files].some((f) => fileSet.has(f))))
-      .map((s) => s.key);
-    return {
-      id: `shard-${idx + 1}`,
-      test_count: sh.test_count,
-      test_loc: sh.test_loc,
-      files: sh.files,
-      tests: sh.tests,
-      signal_keys: [...new Set(signalKeys)].sort(),
-    };
-  });
 }

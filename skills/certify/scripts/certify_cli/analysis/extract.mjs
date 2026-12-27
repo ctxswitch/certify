@@ -13,6 +13,7 @@ import {
   stripCommentsPreserveLines,
 } from "./lexer.mjs";
 import { extractResourceTouches } from "./resources.mjs";
+import { computeStructuralSketch } from "./similarity.mjs";
 import { collectTestSpans } from "./spans.mjs";
 
 const CONTROL_AND_COMMON_CALLS = new Set([
@@ -291,6 +292,7 @@ export function extractInterfaceDoubles(text, language) {
     if (seen.has(key)) return;
     seen.add(key);
     const body = lines.slice(startIdx, endIdx + 1).join("\n");
+    const sketch = computeStructuralSketch(body, language);
     impls.push({
       interface: iface,
       type: ty,
@@ -298,6 +300,8 @@ export function extractInterfaceDoubles(text, language) {
       end_line: endIdx + 1,
       loc: endIdx - startIdx + 1,
       control_flow: countControlFlow(body),
+      token_count: sketch.token_count,
+      shingles: sketch.shingles,
     });
   };
 
@@ -328,6 +332,7 @@ export function extractInterfaceDoubles(text, language) {
         // Measure actual struct definition + all receiver methods for this Go double type
         let totalLoc = 0;
         let totalCf = 0;
+        const bodyParts = [];
         const escapedTy = tyName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
         const structRe = new RegExp(`^\\s*type\\s+${escapedTy}\\s+struct\\b`);
         const methodRe = new RegExp(`^\\s*func\\s*\\([^)]*\\*?${escapedTy}\\b[^)]*\\)\\s*[A-Za-z_]`);
@@ -335,11 +340,14 @@ export function extractInterfaceDoubles(text, language) {
           if (structRe.test(lines[k])) {
             const end = findBalancedEnd(lines, k);
             totalLoc += end - k + 1;
+            bodyParts.push(lines.slice(k, end + 1).join("\n"));
             k = end;
           } else if (methodRe.test(lines[k])) {
             const end = findFunctionBodyEnd(lines, k);
             totalLoc += end - k + 1;
-            totalCf += countControlFlow(lines.slice(k, end + 1).join("\n"));
+            const mBody = lines.slice(k, end + 1).join("\n");
+            totalCf += countControlFlow(mBody);
+            bodyParts.push(mBody);
             k = end;
           }
         }
@@ -348,6 +356,9 @@ export function extractInterfaceDoubles(text, language) {
           const last = impls[impls.length - 1];
           last.loc = totalLoc;
           last.control_flow = totalCf;
+          const sketch = computeStructuralSketch(bodyParts.join("\n"), language, { stripHeader: false });
+          last.token_count = sketch.token_count;
+          last.shingles = sketch.shingles;
         }
         continue;
       }
@@ -399,7 +410,7 @@ export function extractInterfaceDoubles(text, language) {
   return impls;
 }
 
-export function extractSpannedSymbols(text, language, { skipLineRanges = [] } = {}) {
+export function extractSpannedSymbols(text, language, { skipLineRanges = [], includeSketches = false } = {}) {
   if (!text || !language) return [];
   const code = stripCommentsPreserveLines(text, language, { blankStrings: true });
   const lines = code.split(/\r?\n/);
@@ -411,6 +422,7 @@ export function extractSpannedSymbols(text, language, { skipLineRanges = [] } = 
     const bodyText = lines.slice(startIdx, endIdx + 1).join("\n");
     const controlFlow = kind === "fn" ? countControlFlow(bodyText) : 0;
     const verifications = kind === "fn" ? countVerifications(bodyText, language) : { state: 0, interaction: 0, total: 0 };
+    const sketch = includeSketches && kind === "fn" ? computeStructuralSketch(bodyText, language) : null;
     symbols.push({
       name,
       kind,
@@ -423,6 +435,7 @@ export function extractSpannedSymbols(text, language, { skipLineRanges = [] } = 
       fixture_kind: controlFlow >= 3 ? "logic" : "data",
       verifications,
       calls: kind === "fn" ? extractCallsFromCode(bodyText) : [],
+      ...(sketch ? { token_count: sketch.token_count, shingles: sketch.shingles } : {}),
     });
   };
 
@@ -558,6 +571,7 @@ export function extractTestCases(testText, language) {
     const codeSlice = codeLines.slice(sp.line - 1, sp.line - 1 + sp.lines).join("\n");
     const header = rawLines.slice(Math.max(0, sp.line - 4), sp.line + 1).join("\n");
     const ownLine = rawLines[sp.line - 1] || "";
+    const sketch = computeStructuralSketch(codeSlice, language);
     return {
       name: sp.name,
       line: sp.line,
@@ -568,6 +582,8 @@ export function extractTestCases(testText, language) {
       resources: extractResourceTouches(rawSlice, language),
       calls: extractCallsFromCode(codeSlice),
       refs: extractIdentifierTokens(codeSlice),
+      token_count: sketch.token_count,
+      shingles: sketch.shingles,
     };
   });
 }

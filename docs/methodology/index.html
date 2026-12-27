@@ -374,7 +374,7 @@
             <tbody>
               <tr>
                 <td><strong>Static Graph</strong><br /><code>certify footprint</code></td>
-                <td>Cross-file double duplication, fixture redeclaration, unused helpers, data vs. logic fixture size, state vs. interaction assertion ratio, resource touches, module fan-out, and 2-hop static reachability across 13 languages.</td>
+                <td>Cross-file double duplication, fixture redeclaration (including <code>setup</code>), normalized 4-shingle structural helper/test clone detection (<code>similar_fixtures</code>, <code>near_duplicate_tests</code>, structural <code>table_driven_candidates</code>), unit-vs-integration <code>overlapping_prod_targets</code>, unused helpers, data vs. logic fixture size, state vs. interaction assertion ratio, resource touches, module fan-out, and 2-hop static reachability across 13 languages.</td>
                 <td>Dynamic dispatch / reflection / HTTP route execution paths, runtime flakiness under concurrency, or whether an assertion checks the right domain invariant.</td>
               </tr>
               <tr>
@@ -383,9 +383,9 @@
                 <td>Whether covered lines were meaningfully asserted (high coverage with vacuous assertions) or whether redundant tests duplicate the same claim.</td>
               </tr>
               <tr>
-                <td><strong>Isolated Auditor</strong><br />Test-budgeted two-pass chunks (<code>&le; 45</code> tests &amp; <code>&le; 4,000</code> LOC; serial / max 2–3 concurrent)</td>
-                <td><strong>Pass 1 (No Scanning — Per-Claim Mutation Gate):</strong> inspects shard-localized runtime <code>coverage_gaps</code> (overlaid directly onto <code>Prod</code> nodes via <code>--coverage</code>) and reads every assigned <code>Test</code> node start-to-end plus exercised production code, emitting explicit <code>mutation_checks</code> (<code>prod_file:line &rarr; failing_assertion_line</code>) + <code>hygiene</code> in <code>test_audit_manifest</code>. <strong>Pass 2 (Graph Signals):</strong> accounts for 100% of assigned <code>signal_keys</code> and returns hash-pinned <code>dismissed_signals</code>.</td>
-                <td>Holding whole-repo cross-file relationships or per-line coverage diffs in memory without the coverage-overlaid graph as ground truth.</td>
+                <td><strong>Isolated Auditor</strong><br />Single whole-scope read-only sub-agent (never sharded)</td>
+                <td><strong>Pass 1 (Whole-Scope Coverage, Mutation &amp; Cross-File Sweep):</strong> inspects full-scope runtime uncovered clusters (overlaid directly onto <code>Prod</code> nodes via <code>--coverage</code>) and reads test + production code directly with per-claim mutation checks (<code>prod_file:line &rarr; failing_assertion_line</code>) and big-picture cross-file overlap awareness. <strong>Pass 2 (Graph Signals):</strong> evaluates 100% of surfaced <code>signal_keys</code> at full repository scale and returns verified findings or hash-pinned <code>dismissed_signals</code>.</td>
+                <td>Holding exact per-line coverage diffs or full cross-file clone/overlap clusters in memory without the coverage-overlaid graph as ground truth.</td>
               </tr>
             </tbody>
           </table>

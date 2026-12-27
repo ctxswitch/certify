@@ -175,7 +175,9 @@ function extractFileNode(cfg, relPath) {
     ...testCases.map((tc) => ({ start: tc.line, end: tc.end_line })),
     ...interfaceDoubles.map((im) => ({ start: im.line, end: im.end_line })),
   ];
-  const fixtures = testText ? extractSpannedSymbols(testText, language, { skipLineRanges: skipRanges }) : [];
+  const fixtures = testText
+    ? extractSpannedSymbols(testText, language, { skipLineRanges: skipRanges, includeSketches: true })
+    : [];
 
   if (
     kind === "test_file" &&
@@ -253,6 +255,7 @@ function extractFileNode(cfg, relPath) {
       calls: f.calls,
       used_outside_def:
         f.kind === "fn" && !f.is_method ? isReferencedOutsideSpan(text, f.name, f.line, f.end_line) : true,
+      ...(f.token_count ? { token_count: f.token_count, shingles: f.shingles || [] } : {}),
     })),
     interface_doubles: interfaceDoubles,
     module_doubles: moduleDoubles,

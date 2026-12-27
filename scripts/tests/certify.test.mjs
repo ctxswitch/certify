@@ -70,7 +70,7 @@ test("measures factual test footprint and inline tests across all 13 languages",
     assert.equal(fp.inline_test_file_count, 2);
     assert.equal(fp.test_cases, 18);
     assert.equal(Object.keys(fp.by_language).length, 13);
-    assert.equal(fp.test_graph.schema, 9);
+    assert.equal(fp.test_graph.schema, 10);
     assert.deepEqual(fp.test_graph.leads.isolation_and_doubles.resource_exposures, []);
     assert.deepEqual(fp.test_graph.leads.fixtures_and_scope.table_driven_candidates, []);
   });
@@ -1644,9 +1644,9 @@ test("separates data vs logic fixtures, stratifies baselines by (language, kind)
       true,
     );
 
-    // 5. CLI human-readable footprint summary prints Graph (v9)
+    // 5. CLI human-readable footprint summary prints Graph (v10)
     const humanOut = execFileSync(CLI_BIN, ["footprint", "--all", "--root", dir], { encoding: "utf8" });
-    assert.match(humanOut, /Graph \(v9\):/);
+    assert.match(humanOut, /Graph \(v10\):/);
   });
 });
 
@@ -1789,14 +1789,13 @@ test("prevents phantom cross-package/method edges, cross-language collisions, an
       false,
     );
 
-    // 7. --has-coverage omits redundant static untested/uncalled reachability leads while preserving structural leads & test-budgeted audit_shards
+    // 7. --has-coverage omits redundant static untested/uncalled reachability leads while keeping the full unsharded graph
     const covMode = JSON.parse(
       execFileSync(CLI_BIN, ["footprint", "--all", "--has-coverage", "--root", dir, "--json"], { encoding: "utf8" }),
     );
     assert.deepEqual(covMode.test_graph.leads.reachability.untested_prod_files, []);
     assert.deepEqual(covMode.test_graph.leads.reachability.uncalled_prod_symbols, []);
-    assert.equal(covMode.test_graph.audit_shards.length >= 1, true);
-    assert.equal(covMode.test_graph.audit_shards.every((s) => s.test_count <= 20), true);
+    assert.equal(covMode.test_graph.audit_shards, undefined);
   });
 });
 
@@ -1969,13 +1968,12 @@ test("detects unreset shared state, unpaired env/timer mutations, per-test inter
     assert.equal(pageATest1.doubles_used.includes("save"), true);
     assert.equal(pageATest1.unpaired_env_mutations.length, 2);
 
-    // 5. Large test file (> 45 tests) splits cleanly across test-granularity audit_shards
+    // 5. Large test file (> 45 tests) stays whole-scope (never sharded)
     const manyTests = Array.from({ length: 50 }, (_, i) => `it("case ${i}", () => { expect(${i}).toBe(${i}); });`).join("\n");
     writeFile(dir, "ui/src/Many.test.tsx", `import { expect, it } from "vitest";\n${manyTests}\n`);
-    const shardedFp = measureFootprint(loadConfig(dir), { targets: ["ui/src/Many.test.tsx"] });
-    assert.equal(shardedFp.test_graph.audit_shards.length, 2);
-    assert.equal(shardedFp.test_graph.audit_shards[0].test_count, 45);
-    assert.equal(shardedFp.test_graph.audit_shards[1].test_count, 5);
+    const manyFp = measureFootprint(loadConfig(dir), { targets: ["ui/src/Many.test.tsx"] });
+    assert.equal(manyFp.test_graph.tests.length, 50);
+    assert.equal(manyFp.test_graph.audit_shards, undefined);
 
     // 6. Parameterized it.each / test.each / it.for and multiline it() spans are indexed in test_graph.tests with has_loop=true
     writeFile(
@@ -2009,7 +2007,7 @@ test("detects unreset shared state, unpaired env/timer mutations, per-test inter
       ],
     );
 
-    // 7. Runtime --coverage overlay attaches exact line/symbol coverage to Prod nodes, reachability leads, and audit_shards.coverage_gaps
+    // 7. Runtime --coverage overlay attaches exact line/symbol coverage to Prod nodes & reachability leads (whole-scope, unsharded)
     writeFile(
       dir,
       "ui/src/Uncov.tsx",
@@ -2064,10 +2062,7 @@ test("detects unreset shared state, unpaired env/timer mutations, per-test inter
       cg.leads.reachability.uncovered_prod_symbols.some((s) => s.file === "ui/src/Uncov.tsx" && s.name === "deadFn"),
       true,
     );
-    assert.equal(
-      cg.audit_shards.some((sh) => sh.coverage_gaps?.unexercised_prod_files.some((u) => u.file === "ui/src/Uncov.tsx")),
-      true,
-    );
+    assert.equal(cg.audit_shards, undefined);
 
     // 8. clearAllMocks-only with *Once queues, conditional_test_logic, manual_unmount_chain, and mocked-child BFS stop
     writeFile(dir, "ui/src/api/clients.ts", "export const aClient = {}; export const bClient = {};\n");
@@ -2280,11 +2275,295 @@ test("handles Rust char literals, absolute inline lines, crate/super imports, im
       }),
     );
     assert.equal(goCovFp.test_graph.coverage_overlay.files_matched, 2);
+    assert.equal(goCovFp.test_graph.audit_shards, undefined);
     assert.equal(
-      goCovFp.test_graph.audit_shards.some((sh) =>
-        (sh.coverage_gaps?.exercised_uncovered || []).some((u) => u.file === "services/svc/internal/auth/session/session.go"),
+      goCovFp.test_graph.leads.reachability.uncovered_prod_files.some(
+        (u) => u.file === "services/svc/internal/auth/session/session.go",
+      ),
+      true,
+    );
+    const claimsFile = goCovFp.test_graph.test_files.find((tf) => tf.file === "services/svc/internal/auth/claims_test.go");
+    assert.equal(
+      claimsFile?.exercises.files.some(
+        (ef) => ef.file === "services/svc/internal/auth/session/session.go" && ef.coverage?.line_pct === 0,
       ),
       true,
     );
   });
+});
+
+test("detects setup redeclaration, structural helper/test clones, BDD table-driven candidates, and unit-vs-integration overlap without sharding", () => {
+  withTempRepo((dir) => {
+    writeFile(dir, "crates/server/Cargo.toml", '[package]\nname = "server"\nversion = "0.1.0"\n');
+    writeFile(dir, "ui/package.json", '{"name":"ui"}\n');
+
+    // 1. Rust: prod module with inline unit tests + external integration tests exercising same symbols -> overlapping_prod_targets (unit_and_integration)
+    writeFile(
+      dir,
+      "crates/server/src/lifecycle.rs",
+      [
+        "pub fn start_run(id: &str) -> bool { !id.is_empty() }",
+        "pub fn cancel_run(id: &str) -> bool { !id.is_empty() }",
+        "#[cfg(test)]",
+        "mod tests {",
+        "  use super::*;",
+        "  #[test]",
+        "  fn unit_starts_run() { assert!(start_run(\"r1\")); }",
+        "  #[test]",
+        "  fn unit_cancels_run() { assert!(cancel_run(\"r1\")); }",
+        "}",
+      ].join("\n") + "\n",
+    );
+
+    // 2. Rust: shared common/mod.rs::setup + duplicated local `setup()` AND differently-named cloned helper (`create_ready_run` vs `create_and_start_enactr_run`) + cross-file near-duplicate test
+    writeFile(
+      dir,
+      "crates/server/tests/common/mod.rs",
+      [
+        "pub fn setup() -> String {",
+        "  let db = init_pool();",
+        "  let ws = seed_workspace(&db, \"default\");",
+        "  let token = issue_token(&db, &ws);",
+        "  format!(\"{ws}:{token}\")",
+        "}",
+      ].join("\n") + "\n",
+    );
+    writeFile(
+      dir,
+      "crates/server/tests/lifecycle_a.rs",
+      [
+        "use server::lifecycle::{start_run, cancel_run};",
+        "fn setup() -> String {",
+        "  let db = init_pool();",
+        "  let ws = seed_workspace(&db, \"ws_a\");",
+        "  let token = issue_token(&db, &ws);",
+        "  format!(\"{ws}:{token}\")",
+        "}",
+        "fn create_ready_run(db: &str, ws: &str) -> String {",
+        "  let flow = seed_flow(db, ws, \"deploy\");",
+        "  let run = enqueue_run(db, &flow, \"manual\");",
+        "  let leased = claim_lease(db, &run, \"agent-1\");",
+        "  assert!(start_run(&leased));",
+        "  leased",
+        "}",
+        "#[test]",
+        "fn lifecycle_roundtrip_alpha() {",
+        "  let env = setup();",
+        "  let run = create_ready_run(&env, \"alpha\");",
+        "  assert!(start_run(&run));",
+        "  assert!(cancel_run(&run));",
+        "  let status = fetch_run_status(&env, &run);",
+        "  assert_eq!(status, \"cancelled\");",
+        "}",
+      ].join("\n") + "\n",
+    );
+    writeFile(
+      dir,
+      "crates/server/tests/lifecycle_b.rs",
+      [
+        "use server::lifecycle::{start_run, cancel_run};",
+        "fn setup() -> String {",
+        "  let db = init_pool();",
+        "  let ws = seed_workspace(&db, \"ws_b\");",
+        "  let token = issue_token(&db, &ws);",
+        "  format!(\"{ws}:{token}\")",
+        "}",
+        "fn create_and_start_enactr_run(pool: &str, org: &str) -> String {",
+        "  let flow = seed_flow(pool, org, \"build\");",
+        "  let run = enqueue_run(pool, &flow, \"webhook\");",
+        "  let leased = claim_lease(pool, &run, \"agent-2\");",
+        "  assert!(start_run(&leased));",
+        "  leased",
+        "}",
+        "fn completely_unrelated_helper(items: &[i32]) -> i32 {",
+        "  let mut sum = 0;",
+        "  for n in items {",
+        "    if *n > 10 { sum += *n * 2; } else { sum += *n; }",
+        "  }",
+        "  sum",
+        "}",
+        "#[test]",
+        "fn lifecycle_roundtrip_beta() {",
+        "  let env = setup();",
+        "  let run = create_and_start_enactr_run(&env, \"beta\");",
+        "  assert!(start_run(&run));",
+        "  assert!(cancel_run(&run));",
+        "  let status = fetch_run_status(&env, &run);",
+        "  assert_eq!(status, \"cancelled\");",
+        "}",
+      ].join("\n") + "\n",
+    );
+
+    // 3. TS/React: BDD `it("renders ...")` repetitive tests -> structural table_driven_candidates + differently-named fixture builders (`mkAction` vs `buildAction`) + multi-suite prod overlap
+    writeFile(
+      dir,
+      "ui/src/features/flows/flowModel.ts",
+      "export function formatStatus(s: string) { return s.toUpperCase(); }\nexport function deriveBadge(s: string) { return s; }\n",
+    );
+    writeFile(
+      dir,
+      "ui/src/features/flows/FlowList.test.tsx",
+      [
+        'import { describe, expect, it } from "vitest";',
+        'import { formatStatus, deriveBadge } from "./flowModel";',
+        "const mkAction = (overrides = {}) => ({",
+        '  id: "act-1",',
+        '  name: "build",',
+        '  status: "running",',
+        '  workspaceId: "ws-1",',
+        '  createdAt: "2026-01-01T00:00:00Z",',
+        "  ...overrides,",
+        "});",
+        'describe("FlowList", () => {',
+        '  it("renders running status badge for active flow", () => {',
+        '    const action = mkAction({ status: "running" });',
+        "    const label = formatStatus(action.status);",
+        "    const badge = deriveBadge(action.status);",
+        '    expect(label).toBe("RUNNING");',
+        '    expect(badge).toBe("running");',
+        "  });",
+        '  it("renders failed status badge for errored flow", () => {',
+        '    const action = mkAction({ status: "failed" });',
+        "    const label = formatStatus(action.status);",
+        "    const badge = deriveBadge(action.status);",
+        '    expect(label).toBe("FAILED");',
+        '    expect(badge).toBe("failed");',
+        "  });",
+        '  it("renders queued status badge for pending flow", () => {',
+        '    const action = mkAction({ status: "queued" });',
+        "    const label = formatStatus(action.status);",
+        "    const badge = deriveBadge(action.status);",
+        '    expect(label).toBe("QUEUED");',
+        '    expect(badge).toBe("queued");',
+        "  });",
+        '  it("handles completely distinct pagination cursor flow", () => {',
+        "    const pages = [{ cursor: 1, rows: [1, 2] }, { cursor: 2, rows: [3] }];",
+        "    const merged = pages.flatMap((p) => p.rows);",
+        "    expect(merged).toEqual([1, 2, 3]);",
+        "  });",
+        "});",
+      ].join("\n") + "\n",
+    );
+    writeFile(
+      dir,
+      "ui/src/features/flows/FlowHistory.test.tsx",
+      [
+        'import { describe, expect, it } from "vitest";',
+        'import { formatStatus, deriveBadge } from "./flowModel";',
+        "const buildAction = (patch = {}) => ({",
+        '  id: "act-9",',
+        '  name: "deploy",',
+        '  status: "succeeded",',
+        '  workspaceId: "ws-9",',
+        '  createdAt: "2026-02-02T00:00:00Z",',
+        "  ...patch,",
+        "});",
+        'describe("FlowHistory", () => {',
+        '  it("formats history badges", () => {',
+        "    const row = buildAction();",
+        "    expect(formatStatus(row.status)).toBe(\"SUCCEEDED\");",
+        "    expect(deriveBadge(row.status)).toBe(\"succeeded\");",
+        "  });",
+        "});",
+      ].join("\n") + "\n",
+    );
+
+    const fp = measureFootprint(loadConfig(dir), { scanAll: true });
+    const fix = fp.test_graph.leads.fixtures_and_scope;
+
+    // 1. No sharding anywhere in graph output
+    assert.equal(fp.test_graph.audit_shards, undefined);
+
+    // 2. `setup` is no longer skipped by FRAMEWORK_HELPER_SKIP
+    const setupRedecl = fix.redeclared_fixtures.find((r) => r.symbol === "setup" && r.language === "rust");
+    assert.ok(setupRedecl);
+    assert.equal(setupRedecl.in_shared_fixtures, true);
+    assert.equal(setupRedecl.count, 3);
+
+    // 3. Differently-named helper clones caught by `similar_fixtures` (both Rust & TS), unrelated helper NOT included
+    const rustClone = fix.similar_fixtures.find(
+      (c) =>
+        c.language === "rust" &&
+        c.members.some((m) => m.name === "create_ready_run") &&
+        c.members.some((m) => m.name === "create_and_start_enactr_run"),
+    );
+    assert.ok(rustClone);
+    assert.equal(rustClone.members.some((m) => m.name === "completely_unrelated_helper"), false);
+
+    const tsClone = fix.similar_fixtures.find(
+      (c) =>
+        c.language === "typescript" &&
+        c.members.some((m) => m.name === "mkAction") &&
+        c.members.some((m) => m.name === "buildAction"),
+    );
+    assert.ok(tsClone);
+
+    // 4. BDD `it("renders ...")` repetitive tests caught by structural `table_driven_candidates` (distinct pagination test excluded)
+    const bddTable = fix.table_driven_candidates.find(
+      (c) => c.file === "ui/src/features/flows/FlowList.test.tsx" && c.reason === "similar_structure",
+    );
+    assert.ok(bddTable);
+    assert.equal(bddTable.count, 3);
+    assert.equal(bddTable.tests.some((n) => n.includes("pagination")), false);
+
+    // 5. Cross-file near-duplicate tests caught by `near_duplicate_tests`
+    const dupTest = fix.near_duplicate_tests.find(
+      (d) =>
+        d.tests.some((t) => t.name === "lifecycle_roundtrip_alpha") &&
+        d.tests.some((t) => t.name === "lifecycle_roundtrip_beta"),
+    );
+    assert.ok(dupTest);
+
+    // 6. Cross-file `overlapping_prod_targets` catches unit+integration (Rust) AND multi-suite symbol overlap (TS)
+    const rustOverlap = fix.overlapping_prod_targets.find((o) => o.file === "crates/server/src/lifecycle.rs");
+    assert.ok(rustOverlap);
+    assert.equal(rustOverlap.overlap_kind, "unit_and_integration");
+    assert.equal(rustOverlap.test_file_count, 3);
+    assert.deepEqual(rustOverlap.shared_symbols, ["cancel_run", "start_run"]);
+
+    const tsOverlap = fix.overlapping_prod_targets.find((o) => o.file === "ui/src/features/flows/flowModel.ts");
+    assert.ok(tsOverlap);
+    assert.equal(tsOverlap.overlap_kind, "multi_suite");
+    assert.equal(tsOverlap.test_file_count, 2);
+    assert.deepEqual(tsOverlap.shared_symbols, ["deriveBadge", "formatStatus"]);
+  });
+});
+
+test("enforces zero-sharding and zero-deferral invariants across skill playbooks and CLI analysis", () => {
+  const repoRoot = path.resolve(__dirname, "../..");
+  const skillMd = fs.readFileSync(path.join(repoRoot, "skills/certify/SKILL.md"), "utf8");
+  const auditMd = fs.readFileSync(path.join(repoRoot, "skills/certify/reference/audit.md"), "utf8");
+  const queryMjs = fs.readFileSync(path.join(repoRoot, "skills/certify/scripts/certify_cli/analysis/query.mjs"), "utf8");
+  const overlayMjs = fs.readFileSync(
+    path.join(repoRoot, "skills/certify/scripts/certify_cli/analysis/coverage_overlay.mjs"),
+    "utf8",
+  );
+
+  // Code must never reintroduce shard splitting or shard-localized coverage slicing
+  for (const [name, src] of [
+    ["query.mjs", queryMjs],
+    ["coverage_overlay.mjs", overlayMjs],
+  ]) {
+    assert.doesNotMatch(src, /\baudit_shards\b|\bbuildAuditShards\b|\battachShardCoverage\b/, `${name} must not reintroduce sharding`);
+  }
+
+  // Playbooks must never reintroduce sharding, chunking, or deferral escape hatches in any form
+  const forbiddenEscapeHatches = [
+    /\baudit_shards\b/i,
+    /\bparallel\s+shard/i,
+    /\bmulti-chunk\b/i,
+    /\bpartition(?:ed)?\s+by\b/i,
+    /\bdeferred\s+(?:shards|suites|chunks)\b/i,
+    /\bimpractical\b/i,
+    /\baudit\s+the\s+highest-risk\b/i,
+    /\bmax\s+2[–-]3\s+(?:at\s+once|concurrent)\b/i,
+  ];
+  for (const [name, doc] of [
+    ["SKILL.md", skillMd],
+    ["audit.md", auditMd],
+  ]) {
+    for (const re of forbiddenEscapeHatches) {
+      assert.doesNotMatch(doc, re, `${name} must not contain sharding/deferral escape hatch matching ${re}`);
+    }
+  }
 });

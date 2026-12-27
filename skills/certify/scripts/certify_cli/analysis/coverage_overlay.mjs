@@ -3,10 +3,8 @@
  *
  * Accepts a plain normalized coverage report object `{ format, files }` (parsed by cli-coverage
  * in cli-entry so cli-analysis never imports cli-coverage) and attaches exact line/branch/symbol
- * coverage to Prod files, exercised file references, reachability leads, and audit shards.
+ * coverage to Prod files, exercised file references, and reachability leads across the full scope.
  */
-
-import path from "node:path";
 
 function pct(hit, found) {
   if (!found || found <= 0) return null;
@@ -198,91 +196,4 @@ export function buildProdCoverageOverlay(coverageReport, graphFiles, scopedFiles
     uncoveredProdFiles,
     uncoveredProdSymbols,
   };
-}
-
-/**
- * Attach shard-localized runtime coverage gaps (exercised prod files + unexercised directory orphans)
- * directly to each audit shard so no uncovered prod file is truncated out by repo-wide top-N caps.
- */
-export function attachShardCoverage(auditShards, sortedTestFiles, overlay) {
-  if (!overlay || auditShards.length === 0) return auditShards;
-
-  const tfByFile = new Map(sortedTestFiles.map((tf) => [tf.file, tf]));
-  const exercisedByAnyTest = new Set();
-  for (const tf of sortedTestFiles) {
-    for (const sf of tf.exercises?.files || []) exercisedByAnyTest.add(sf.file);
-  }
-
-  const uncovByFile = new Map(overlay.uncoveredProdFiles.map((u) => [u.file, u]));
-  const uncovSymsByFile = new Map();
-  for (const s of overlay.uncoveredProdSymbols) {
-    const list = uncovSymsByFile.get(s.file) || [];
-    list.push({ name: s.name, line: s.line, end_line: s.end_line, lines_found: s.lines_found });
-    uncovSymsByFile.set(s.file, list);
-  }
-
-  // Track unexercised uncovered prod files so each orphan is assigned to its closest directory shard (or shard-1 fallback)
-  const orphans = overlay.uncoveredProdFiles.filter((u) => !exercisedByAnyTest.has(u.file));
-  const shardDirsList = auditShards.map((sh) => new Set(sh.files.map((f) => path.posix.dirname(f))));
-  const orphansByShard = auditShards.map(() => []);
-
-  for (const orph of orphans) {
-    const oDir = path.posix.dirname(orph.file);
-    let bestIdx = -1;
-    let bestScore = -1;
-    for (let i = 0; i < shardDirsList.length; i += 1) {
-      for (const sd of shardDirsList[i]) {
-        if (oDir === sd) {
-          if (1000 > bestScore) {
-            bestScore = 1000;
-            bestIdx = i;
-          }
-        } else if (oDir.startsWith(`${sd}/`) || sd.startsWith(`${oDir}/`)) {
-          const score = Math.min(oDir.length, sd.length);
-          if (score > bestScore) {
-            bestScore = score;
-            bestIdx = i;
-          }
-        }
-      }
-    }
-    orphansByShard[bestIdx >= 0 ? bestIdx : 0].push({
-      file: orph.file,
-      line_pct: orph.line_pct,
-      branch_pct: orph.branch_pct,
-      uncovered_count: orph.uncovered_count,
-      uncovered_lines: orph.uncovered_lines,
-      uncovered_symbols: uncovSymsByFile.get(orph.file) || [],
-    });
-  }
-
-  return auditShards.map((sh, idx) => {
-    const exercisedProd = new Set();
-    for (const f of sh.files) {
-      const tf = tfByFile.get(f);
-      for (const sf of tf?.exercises?.files || []) exercisedProd.add(sf.file);
-    }
-    const exercisedUncovered = [...exercisedProd]
-      .filter((pf) => uncovByFile.has(pf))
-      .map((pf) => {
-        const u = uncovByFile.get(pf);
-        return {
-          file: pf,
-          line_pct: u.line_pct,
-          branch_pct: u.branch_pct,
-          uncovered_count: u.uncovered_count,
-          uncovered_lines: u.uncovered_lines,
-          uncovered_symbols: uncovSymsByFile.get(pf) || [],
-        };
-      })
-      .sort((a, b) => b.uncovered_count - a.uncovered_count || a.file.localeCompare(b.file));
-
-    return {
-      ...sh,
-      coverage_gaps: {
-        exercised_uncovered: exercisedUncovered,
-        unexercised_prod_files: orphansByShard[idx],
-      },
-    };
-  });
 }
