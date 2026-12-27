@@ -1,6 +1,6 @@
 ---
 name: certify
-version: 0.1.17
+version: 0.1.18
 description: >-
   Stateful test-suite auditing, coverage-gated pruning, and behavioral proof
   for AI coding agents. Use when the user asks for a test audit, PR or diff

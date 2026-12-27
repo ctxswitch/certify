@@ -77,6 +77,22 @@ function rustFileModulePath(relPath) {
   return { crateName, segs, full: segs.length > 0 ? `${crateName}::${segs.join("::")}` : crateName };
 }
 
+function rustImportMatchesSegs(relImp, rfSegs) {
+  if (relImp.length === 0) return rfSegs.length <= 1;
+  if (rfSegs.length === 0) return relImp.length <= 1;
+  // Exact module match, imported symbol inside module (+1), or direct parent module import (-1)
+  if (relImp.length === rfSegs.length) {
+    return relImp.every((s, idx) => s === rfSegs[idx]);
+  }
+  if (relImp.length === rfSegs.length + 1) {
+    return rfSegs.every((s, idx) => s === relImp[idx]);
+  }
+  if (rfSegs.length === relImp.length + 1) {
+    return relImp.every((s, idx) => s === rfSegs[idx]);
+  }
+  return false;
+}
+
 function importMatchesFile(imp, targetFile, targetModule, language, fromDir = "", fromPkgRoot = "") {
   if (!imp) return false;
   if (language === "rust") {
@@ -87,16 +103,7 @@ function importMatchesFile(imp, targetFile, targetModule, language, fromDir = ""
       // `crate::...` resolves inside the caller's own package root (e.g. `crates/server/`)
       if (impParts[0] === "crate") {
         if (fromPkgRoot && !targetFile.startsWith(fromPkgRoot)) return false;
-        const relImp = impParts.slice(1);
-        if (relImp.length === 0) return rf.segs.length === 0;
-        const n = Math.min(relImp.length, rf.segs.length);
-        if (n > 0 && relImp.slice(0, n).every((s, idx) => s === rf.segs[idx])) {
-          // Require full prefix match when import is deeper than or equal to target (or target is child of imported module)
-          if (relImp.length <= rf.segs.length || relImp.slice(0, rf.segs.length).every((s, idx) => s === rf.segs[idx])) {
-            return true;
-          }
-        }
-        return false;
+        return rustImportMatchesSegs(impParts.slice(1), rf.segs);
       }
       // `super::...` resolves relative to fromDir's parent directory
       if (impParts[0] === "super" && fromDir) {
@@ -120,11 +127,9 @@ function importMatchesFile(imp, targetFile, targetModule, language, fromDir = ""
       const normCrate = rf.crateName.replace(/-/g, "_");
       const normImpCrate = impParts[0].replace(/-/g, "_");
       if (normImpCrate === normCrate) {
-        const relImp = impParts.slice(1);
-        if (relImp.length === 0 || rf.segs.length === 0) return true;
-        const n = Math.min(relImp.length, rf.segs.length);
-        if (relImp.slice(0, n).every((s, idx) => s === rf.segs[idx])) return true;
+        return rustImportMatchesSegs(impParts.slice(1), rf.segs);
       }
+      return false;
     }
     const modParts = targetModule.split("::");
     return impParts[0].replace(/-/g, "_") === modParts[0].replace(/-/g, "_") && Boolean(impParts[1]) && impParts[1] === modParts[1];
@@ -1669,10 +1674,69 @@ export function projectTestGraph(graph, scopedFiles, opts = {}) {
     }
   }
 
+  // Zero-fan-in orphaned shared test helpers across repo (test_helper files touching scope)
+  const testRefsByLang = new Map();
+  const helperCallsByLangAndFile = new Map();
+  for (const [rel, node] of Object.entries(files)) {
+    if (node.kind === "test_file" || node.kind === "inline_tests") {
+      let refSet = testRefsByLang.get(node.language);
+      if (!refSet) {
+        refSet = new Set();
+        testRefsByLang.set(node.language, refSet);
+      }
+      for (const tok of node.file_refs || []) refSet.add(tok);
+    } else if (node.kind === "test_helper") {
+      let byFile = helperCallsByLangAndFile.get(node.language);
+      if (!byFile) {
+        byFile = new Map();
+        helperCallsByLangAndFile.set(node.language, byFile);
+      }
+      const calls = new Set(node.file_refs || []);
+      for (const f of node.fixtures || []) {
+        for (const tok of f.calls || []) {
+          const bare = tok.includes("::") ? tok.split("::").pop() : tok;
+          if (bare) calls.add(bare);
+        }
+      }
+      byFile.set(rel, calls);
+    }
+  }
+
+  const unusedSharedFixtures = [];
+  for (const rel of scopedFiles) {
+    const node = files[rel];
+    if (!node || node.generated || node.kind !== "test_helper") continue;
+    const langTestRefs = testRefsByLang.get(node.language) || new Set();
+    const otherHelpers = helperCallsByLangAndFile.get(node.language) || new Map();
+    for (const f of node.fixtures || []) {
+      if (f.kind !== "fn" || f.is_method || f.loc < 3 || f.name.length < 4) continue;
+      if (FRAMEWORK_HELPER_SKIP.has(f.name) || f.used_outside_def) continue;
+      const key = `${rel}::${f.name}`;
+      if ((sharedFixtureFanIn.get(key) || 0) > 0 || siblingFixturesCalled.has(key)) continue;
+      if (langTestRefs.has(f.name)) continue;
+      let calledByOtherHelper = false;
+      for (const [otherRel, callSet] of otherHelpers.entries()) {
+        if (otherRel !== rel && callSet.has(f.name)) {
+          calledByOtherHelper = true;
+          break;
+        }
+      }
+      if (calledByOtherHelper) continue;
+      unusedSharedFixtures.push({
+        signal_key: `unused_shared_fixture:${rel}:${f.name}`,
+        file: rel,
+        language: node.language,
+        name: f.name,
+        line: f.line,
+        loc: f.loc,
+        files: [rel],
+      });
+    }
+  }
+
   const sharedFixtureFanInList = [...scopedSharedFixtures]
     .map((fixture) => ({ fixture, fan_in: sharedFixtureFanIn.get(fixture) || 1 }))
-    .sort((a, b) => b.fan_in - a.fan_in || a.fixture.localeCompare(b.fixture))
-    .slice(0, 25);
+    .sort((a, b) => b.fan_in - a.fan_in || a.fixture.localeCompare(b.fixture));
 
   const totalEdges =
     edgeCounts.exercises +
@@ -1685,8 +1749,8 @@ export function projectTestGraph(graph, scopedFiles, opts = {}) {
   const filteredLeads = {
     verification: {
       zero_verification_tests: filterAnnotated(zeroVerificationTests.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line)),
-      interaction_heavy_tests: filterAnnotated(interactionHeavyTests.sort((a, b) => b.interaction_ratio - a.interaction_ratio || a.file.localeCompare(b.file) || a.line - b.line)).slice(0, 60),
-      sparse_verification_outliers: filterAnnotated(sparseVerificationOutliers.sort((a, b) => b.lines_per_assertion - a.lines_per_assertion)).slice(0, 30),
+      interaction_heavy_tests: filterAnnotated(interactionHeavyTests.sort((a, b) => b.interaction_ratio - a.interaction_ratio || a.file.localeCompare(b.file) || a.line - b.line)),
+      sparse_verification_outliers: filterAnnotated(sparseVerificationOutliers.sort((a, b) => b.lines_per_assertion - a.lines_per_assertion)),
     },
     isolation_and_doubles: {
       duplicate_interface_doubles: filterAnnotated(duplicateInterfaceDoubles),
@@ -1700,6 +1764,7 @@ export function projectTestGraph(graph, scopedFiles, opts = {}) {
     fixtures_and_scope: {
       logic_fixture_outliers: filterAnnotated(logicFixtureOutliers.sort((a, b) => b.loc - a.loc)),
       unused_local_fixtures: filterAnnotated(unusedLocalFixtures.sort((a, b) => b.loc - a.loc)),
+      unused_shared_fixtures: filterAnnotated(unusedSharedFixtures.sort((a, b) => b.loc - a.loc || a.file.localeCompare(b.file) || a.line - b.line)),
       redeclared_fixtures: filterAnnotated(redeclaredFixtures),
       similar_fixtures: filterAnnotated(similarFixtures),
       near_duplicate_tests: filterAnnotated(nearDuplicateTests),
@@ -1712,9 +1777,9 @@ export function projectTestGraph(graph, scopedFiles, opts = {}) {
       shared_fixture_fan_in: sharedFixtureFanInList,
     },
     reachability: {
-      zero_exercise_tests: filterAnnotated(zeroExerciseTests.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line)).slice(0, 40),
-      untested_prod_files: hasCoverage ? [] : filterAnnotated(untestedProdFiles.sort((a, b) => b.prod_loc - a.prod_loc)).slice(0, 40),
-      uncalled_prod_symbols: hasCoverage ? [] : filterAnnotated(uncalledProdSymbols.sort((a, b) => b.loc - a.loc)).slice(0, 40),
+      zero_exercise_tests: filterAnnotated(zeroExerciseTests.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line)),
+      untested_prod_files: hasCoverage ? [] : filterAnnotated(untestedProdFiles.sort((a, b) => b.prod_loc - a.prod_loc)),
+      uncalled_prod_symbols: hasCoverage ? [] : filterAnnotated(uncalledProdSymbols.sort((a, b) => b.loc - a.loc)),
       ...(coverageOverlay
         ? {
             uncovered_prod_files: filterAnnotated(coverageOverlay.uncoveredProdFiles),

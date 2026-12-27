@@ -70,7 +70,7 @@ test("measures factual test footprint and inline tests across all 13 languages",
     assert.equal(fp.inline_test_file_count, 2);
     assert.equal(fp.test_cases, 18);
     assert.equal(Object.keys(fp.by_language).length, 13);
-    assert.equal(fp.test_graph.schema, 10);
+    assert.equal(fp.test_graph.schema, 11);
     assert.deepEqual(fp.test_graph.leads.isolation_and_doubles.resource_exposures, []);
     assert.deepEqual(fp.test_graph.leads.fixtures_and_scope.table_driven_candidates, []);
   });
@@ -1644,9 +1644,9 @@ test("separates data vs logic fixtures, stratifies baselines by (language, kind)
       true,
     );
 
-    // 5. CLI human-readable footprint summary prints Graph (v10)
+    // 5. CLI human-readable footprint summary prints Graph (v11)
     const humanOut = execFileSync(CLI_BIN, ["footprint", "--all", "--root", dir], { encoding: "utf8" });
-    assert.match(humanOut, /Graph \(v10\):/);
+    assert.match(humanOut, /Graph \(v11\):/);
   });
 });
 
@@ -2566,4 +2566,107 @@ test("enforces zero-sharding and zero-deferral invariants across skill playbooks
       assert.doesNotMatch(doc, re, `${name} must not contain sharding/deferral escape hatch matching ${re}`);
     }
   }
+});
+
+test("tightens Rust import resolution, detects orphaned unused_shared_fixtures, and removes silent lead truncation", () => {
+  withTempRepo((dir) => {
+    writeFile(dir, "crates/server/Cargo.toml", '[package]\nname = "server"\nversion = "0.1.0"\n');
+    writeFile(dir, "crates/server/src/core/mod.rs", "pub mod lifecycle;\npub mod notifications;\npub fn root_entry() -> u32 { 1 }\n");
+    writeFile(dir, "crates/server/src/core/lifecycle/run.rs", "pub fn start_run() -> u32 { 42 }\n");
+    writeFile(
+      dir,
+      "crates/server/src/core/notifications/worker/execute.rs",
+      "pub fn deliver_alert() -> u32 { 7 }\n",
+    );
+
+    // Shared test_helper with:
+    //  - used_by_test (called by integration test -> spared)
+    //  - used_by_sibling_helper (called by used_by_test -> spared via used_outside_def)
+    //  - dead_legacy_harness (never called anywhere -> flagged as unused_shared_fixtures)
+    writeFile(
+      dir,
+      "crates/server/tests/common/mod.rs",
+      [
+        "fn used_by_sibling_helper() -> u32 {",
+        "  let x = 1;",
+        "  x + 1",
+        "}",
+        "pub fn used_by_test() -> u32 {",
+        "  used_by_sibling_helper() + 1",
+        "}",
+        "pub fn dead_legacy_harness() -> u32 {",
+        "  let a = 10;",
+        "  let b = 20;",
+        "  a + b",
+        "}",
+        "pub fn mounted_route_handler() -> u32 {",
+        "  let a = 1;",
+        "  a + 2",
+        "}",
+      ].join("\n") + "\n",
+    );
+    // Second test_helper referencing `mounted_route_handler` by function pointer (not a `()` call) -> spared
+    writeFile(
+      dir,
+      "crates/server/tests/common/router.rs",
+      "pub fn routes() -> Vec<fn() -> u32> { vec![super::mounted_route_handler] }\n",
+    );
+
+    // Integration test imports `server::core::lifecycle::run::start_run` (NOT `core/mod.rs` and NOT `notifications/worker/execute.rs`)
+    writeFile(
+      dir,
+      "crates/server/tests/run_contract.rs",
+      [
+        "mod common;",
+        "use server::core::lifecycle::run::start_run;",
+        "#[test]",
+        "fn starts_run_via_helper() {",
+        "  let _ = common::used_by_test();",
+        "  assert_eq!(start_run(), 42);",
+        "}",
+      ].join("\n") + "\n",
+    );
+    // Integration test with shallow `use server::core;` must NOT flood deeply nested `notifications/worker/execute.rs`
+    writeFile(
+      dir,
+      "crates/server/tests/core_shallow.rs",
+      [
+        "use server::core;",
+        "#[test]",
+        "fn checks_root_entry() {",
+        "  assert_eq!(core::root_entry(), 1);",
+        "}",
+      ].join("\n") + "\n",
+    );
+
+    const fp = measureFootprint(loadConfig(dir), { scanAll: true });
+    const leads = fp.test_graph.leads;
+
+    // 1. Orphaned shared helper flagged; live helpers spared
+    const unusedShared = leads.fixtures_and_scope.unused_shared_fixtures;
+    assert.equal(unusedShared.some((u) => u.name === "dead_legacy_harness" && u.file === "crates/server/tests/common/mod.rs"), true);
+    assert.equal(unusedShared.some((u) => u.name === "used_by_test"), false);
+    assert.equal(unusedShared.some((u) => u.name === "used_by_sibling_helper"), false);
+    assert.equal(unusedShared.some((u) => u.name === "mounted_route_handler"), false);
+
+    // 2. Deeply nested `notifications/worker/execute.rs` is NOT falsely marked exercised by shallow `use server::core;`
+    const shallowRec = fp.test_graph.test_files.find((f) => f.file === "crates/server/tests/core_shallow.rs");
+    assert.ok(shallowRec);
+    assert.equal(
+      shallowRec.exercises.files.some((ef) => ef.file.includes("notifications/worker/execute.rs")),
+      false,
+    );
+
+    // 3. `run_contract.rs` exercises `lifecycle/run.rs`, NOT distant ancestor `core/mod.rs`
+    const runRec = fp.test_graph.test_files.find((f) => f.file === "crates/server/tests/run_contract.rs");
+    assert.ok(runRec);
+    assert.equal(runRec.exercises.files.some((ef) => ef.file === "crates/server/src/core/lifecycle/run.rs"), true);
+    assert.equal(runRec.exercises.files.some((ef) => ef.file === "crates/server/src/core/mod.rs"), false);
+
+    // 4. Verify query.mjs no longer silently truncates verification/reachability lead arrays
+    const repoRoot = path.resolve(__dirname, "../..");
+    const queryMjs = fs.readFileSync(path.join(repoRoot, "skills/certify/scripts/certify_cli/analysis/query.mjs"), "utf8");
+    const leadsBlock = queryMjs.slice(queryMjs.indexOf("const filteredLeads = {"));
+    assert.doesNotMatch(leadsBlock, /\.slice\s*\(\s*0\s*,\s*\d+\s*\)/, "filteredLeads must not silently truncate signals");
+  });
 });

@@ -211,7 +211,7 @@ function extractFileNode(cfg, relPath) {
   const testSmells =
     testText && kind !== "test_helper" ? extractPerTestSmells(testText, language, testCases) : [];
   const packagePrivateHelper = kind === "test_helper" && language === "go" && /_test\.go$/i.test(relPath);
-  const fileRefs = testText && kind !== "test_helper" ? extractIdentifierTokens(testText) : [];
+  const fileRefs = testText ? extractIdentifierTokens(testText) : [];
 
   return {
     hash,
