@@ -7,6 +7,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { globMatch, loadConfig } from "../../skills/certify/scripts/certify_cli/core/config.mjs";
+import { annotateSignal } from "../../skills/certify/scripts/certify_cli/core/graph_store.mjs";
 import { addFindings, listFindings, loadLedger, openSummary, updateFinding } from "../../skills/certify/scripts/certify_cli/core/ledger.mjs";
 import { ALL_CATEGORIES, computeScore, medianRating, worstSeverityRating } from "../../skills/certify/scripts/certify_cli/core/scoring.mjs";
 import {
@@ -2668,5 +2669,26 @@ test("tightens Rust import resolution, detects orphaned unused_shared_fixtures, 
     const queryMjs = fs.readFileSync(path.join(repoRoot, "skills/certify/scripts/certify_cli/analysis/query.mjs"), "utf8");
     const leadsBlock = queryMjs.slice(queryMjs.indexOf("const filteredLeads = {"));
     assert.doesNotMatch(leadsBlock, /\.slice\s*\(\s*0\s*,\s*\d+\s*\)/, "filteredLeads must not silently truncate signals");
+
+    // 5. Schema upgrade rebuilds cached files while preserving hash-pinned annotations
+    const cfg = loadConfig(dir);
+    measureFootprint(cfg, { scanAll: true, saveGraph: true });
+    annotateSignal(cfg, {
+      key: "unused_shared_fixture:crates/server/tests/common/mod.rs:dead_legacy_harness",
+      files: ["crates/server/tests/common/mod.rs"],
+      verdict: "benign",
+      note: "Keep for upcoming contract tests",
+    });
+    const gp = path.join(dir, ".certify", "graph.json");
+    const downgraded = JSON.parse(fs.readFileSync(gp, "utf8"));
+    downgraded.schema = 1;
+    fs.writeFileSync(gp, JSON.stringify(downgraded, null, 2));
+
+    const rebuilt = measureFootprint(cfg, { scanAll: true, saveGraph: true });
+    assert.equal(rebuilt.test_graph.schema, 11);
+    assert.equal(
+      rebuilt.test_graph.leads.fixtures_and_scope.unused_shared_fixtures.some((u) => u.name === "dead_legacy_harness"),
+      false,
+    );
   });
 });
