@@ -2670,7 +2670,8 @@ test("tightens Rust import resolution, detects orphaned unused_shared_fixtures, 
     const leadsBlock = queryMjs.slice(queryMjs.indexOf("const filteredLeads = {"));
     assert.doesNotMatch(leadsBlock, /\.slice\s*\(\s*0\s*,\s*\d+\s*\)/, "filteredLeads must not silently truncate signals");
 
-    // 5. Schema upgrade rebuilds cached files while preserving hash-pinned annotations
+    // 5. Split persistence: annotations live in committed annotations.json, graph.json is compact & auto-gitignored,
+    // fresh-clone deletion and legacy schema upgrades preserve hash-pinned annotations seamlessly
     const cfg = loadConfig(dir);
     measureFootprint(cfg, { scanAll: true, saveGraph: true });
     annotateSignal(cfg, {
@@ -2680,14 +2681,34 @@ test("tightens Rust import resolution, detects orphaned unused_shared_fixtures, 
       note: "Keep for upcoming contract tests",
     });
     const gp = path.join(dir, ".certify", "graph.json");
+    const ap = path.join(dir, ".certify", "annotations.json");
+    assert.equal(fs.existsSync(ap), true);
+    const savedAnnotations = JSON.parse(fs.readFileSync(ap, "utf8"));
+    assert.ok(savedAnnotations.annotations["unused_shared_fixture:crates/server/tests/common/mod.rs:dead_legacy_harness"]);
+    assert.equal("annotations" in JSON.parse(fs.readFileSync(gp, "utf8")), false);
+    assert.match(fs.readFileSync(path.join(dir, ".certify", ".gitignore"), "utf8"), /^graph\.json$/m);
+
+    // Fresh-clone simulation: delete gitignored graph.json, rebuild, and verify annotations still suppress signal
+    fs.unlinkSync(gp);
+    const fromClone = measureFootprint(cfg, { scanAll: true, saveGraph: true });
+    assert.equal(
+      fromClone.test_graph.leads.fixtures_and_scope.unused_shared_fixtures.some((u) => u.name === "dead_legacy_harness"),
+      false,
+    );
+
+    // Legacy migration: inline annotations inside an older schema graph.json auto-migrate to annotations.json
+    fs.unlinkSync(ap);
     const downgraded = JSON.parse(fs.readFileSync(gp, "utf8"));
     downgraded.schema = 1;
+    downgraded.annotations = savedAnnotations.annotations;
     fs.writeFileSync(gp, JSON.stringify(downgraded, null, 2));
 
     const rebuilt = measureFootprint(cfg, { scanAll: true, saveGraph: true });
     assert.equal(rebuilt.test_graph.schema, 11);
     const rawGraphText = fs.readFileSync(gp, "utf8").trimEnd();
     assert.equal(rawGraphText.includes("\n"), false, "graph.json must be serialized compactly (never pretty-printed)");
+    assert.equal("annotations" in JSON.parse(rawGraphText), false);
+    assert.equal(fs.existsSync(ap), true, "legacy inline annotations should auto-migrate to annotations.json");
     assert.equal(
       rebuilt.test_graph.leads.fixtures_and_scope.unused_shared_fixtures.some((u) => u.name === "dead_legacy_harness"),
       false,

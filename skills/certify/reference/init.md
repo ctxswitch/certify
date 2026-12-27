@@ -81,4 +81,4 @@ Build the initial 13-language test relationship graph (`.certify/graph.json`) an
 <skill-dir>/scripts/certify doctor
 ```
 
-Suggest committing `.certify/config.json` and `.certify/ledger.json` (and adding `.certify/graph.json` and `.cache/` to `.gitignore`), then offer `/certify audit` as the next step.
+Suggest committing `.certify/config.json`, `.certify/ledger.json`, and `.certify/annotations.json` (once created during audits) — `.certify/graph.json` is auto-gitignored in `.certify/.gitignore`, and `.cache/` should be gitignored — then offer `/certify audit` as the next step.
