@@ -2686,6 +2686,8 @@ test("tightens Rust import resolution, detects orphaned unused_shared_fixtures, 
 
     const rebuilt = measureFootprint(cfg, { scanAll: true, saveGraph: true });
     assert.equal(rebuilt.test_graph.schema, 11);
+    const rawGraphText = fs.readFileSync(gp, "utf8").trimEnd();
+    assert.equal(rawGraphText.includes("\n"), false, "graph.json must be serialized compactly (never pretty-printed)");
     assert.equal(
       rebuilt.test_graph.leads.fixtures_and_scope.unused_shared_fixtures.some((u) => u.name === "dead_legacy_harness"),
       false,
