@@ -22,7 +22,7 @@ Show the exact additions/updates to `.certify/config.json` and confirm that exis
 
 ## Step 3: Apply, refresh test graph, and verify
 
-Update `.certify/config.json` cleanly, then rebuild `.certify/graph.json` and verify:
+Update `.certify/config.json` cleanly if anything changed, then always refresh `.certify/graph.json` (which also auto-migrates legacy annotations into `.certify/annotations.json` and updates `.certify/.gitignore`) and verify:
 
 ```bash
 <skill-dir>/scripts/certify footprint --all --save-graph
